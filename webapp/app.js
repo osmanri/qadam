@@ -978,13 +978,27 @@ async function blFinish() {
   try { const r = await api.blitz({ score: BL.score }); S = r.state || S; } catch (e) {}
   if (stack.at(-1).name === "blitz") render(false);
 }
+/* обратный отсчёт 3-2-1 перед стартом блица */
+let cdTimer = null;
+function blCountdown() {
+  clearTimeout(cdTimer); BL.phase = "count"; BL.n = 3; haptic();
+  if (stack.at(-1).name === "blitz") render(false); else go("blitz");
+  const step = () => {
+    if (!BL || BL.phase !== "count") return;
+    if (BL.n > 0) { BL.n--; haptic("light"); const el = document.getElementById("cd-num");
+      if (el) { const n = BL.n || "Go!"; el.textContent = n; el.classList.toggle("go", !BL.n); el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+      cdTimer = setTimeout(step, BL.n ? 900 : 650); }
+    else { BL.phase = "play"; BL.end = Date.now() + BL_SEC * 1000; haptic("ok"); if (stack.at(-1).name === "blitz") render(false); }
+  };
+  cdTimer = setTimeout(step, 900);
+}
 function startDuel(tid, seed, target) {
   const t = C.tracks.find(x => x.id === tid) || myTrack();
   const gather = strict => t.lessons.flatMap(l => LESSON[l.id].quiz.map((q, i) => [l.id, i, q])
     .filter(([, , q]) => !q.input && q.options && q.options.length >= 2 && (!strict || !q.code)).map(([id, i]) => [id, i]));
   let pool = gather(true); if (pool.length < 12) pool = gather(false);
   shuf(pool, mul32(seed));
-  BL = { phase: "play", pool, pos: 0, score: 0, right: 0, wrong: 0, combo: 0, lock: false, prev: S.blitz || 0, end: Date.now() + BL_SEC * 1000,
+  BL = { phase: "lobby", pool, pos: 0, score: 0, right: 0, wrong: 0, combo: 0, lock: false, prev: S.blitz || 0, end: 0,
          duel: { tid: t.id, seed, target } };
   blPerm(); haptic(); stack.at(-1).name === "blitz" ? render(false) : go("blitz");
 }
@@ -1004,6 +1018,24 @@ SCREENS.blitz = () => {
           <span class="bl-pill">${FLAME(20)}<b id="bl-combo">${BL.combo}</b></span></div>
       </div>
       <div id="bl-body">${blPlayHtml()}</div>`;
+  }
+  if (BL.phase === "count") {
+    return `<div class="cd-wrap"><div class="cd-label">${BL.duel ? (BL.duel.target == null ? "Дуэль с другом" : "Дуэль начинается") : "Блиц"}</div>
+      <div class="cd-ring"><span id="cd-num" class="cd-num">${BL.n || "Go!"}</span></div>
+      <div class="cd-label muted">Приготовься!</div></div>`;
+  }
+  if (BL.phase === "lobby") {
+    const T0 = BL.duel.target;
+    return `${topbar("Блиц", "Дуэль с другом")}
+    <div class="panel center bl-intro">
+      <div class="res-ico">${picon("flash-1", 72, "gold")}</div>
+      <h1 style="margin:12px 0 8px">${T0 == null ? "Дуэль с другом" : "Вызов от друга!"}</h1>
+      ${T0 == null
+        ? `<ol class="duel-steps"><li>Сначала играешь ты: 60 секунд.</li><li>Потом отправишь другу ссылку.</li><li>У друга те же вопросы. Побеждает тот, кто набрал больше.</li></ol>`
+        : `<p class="muted">Друг набрал</p><div style="max-width:200px;margin:8px auto">${skew(counter(T0), "очков")}</div><p class="muted">Вопросы те же. Побей его за 60 секунд!</p>`}
+      <button class="btn shine" data-act="duelGo">Начать</button>
+      <button class="btn ghost" style="margin-top:8px" data-act="blitzOpen">Назад</button>
+    </div>`;
   }
   if (BL.phase === "over") {
     const d = BL.duel, best = Math.max(S.blitz || 0, BL.score), T0 = d && d.target;
@@ -1573,6 +1605,7 @@ const ACTIONS = {
     const svg = el.querySelector("svg"); if (svg) { svg.classList.remove("jump"); void svg.getBoundingClientRect(); svg.classList.add("jump"); }
   },
   blitzDuel() { startDuel(myTrack().id, 100000 + Math.floor(Math.random() * 900000), null); },
+  duelGo() { if (!BL || BL.phase !== "lobby") return; blCountdown(); },
   blitzOpenDuel() { BL = { phase: "intro" }; render(false); },
   duelAccept() { const c = CH; CH = null; if (c) startDuel(c.tid, c.seed, c.score); },
   bugOpen(el) { haptic(); BG = null; go("bug", { id: el.dataset.id }, stack.at(-1).name === "bug"); },
@@ -1591,8 +1624,8 @@ const ACTIONS = {
   blitzOpen() { haptic(); BL = null; go("blitz"); },
   blitzStart() {
     const pool = fisher(blitzPool().slice());
-    BL = { phase: "play", pool, pos: 0, score: 0, right: 0, wrong: 0, combo: 0, lock: false, prev: S.blitz || 0, end: Date.now() + BL_SEC * 1000 };
-    blPerm(); haptic(); render(false);
+    BL = { phase: "play", pool, pos: 0, score: 0, right: 0, wrong: 0, combo: 0, lock: false, prev: S.blitz || 0, end: 0 };
+    blPerm(); blCountdown();
   },
   blitzPick(el) {
     if (!BL || BL.phase !== "play" || BL.lock) return;

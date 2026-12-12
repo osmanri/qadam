@@ -843,3 +843,23 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 @keyframes shake { 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
 
 code, pre, .bug-line code, .bug-opt code { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+
+.duel-steps { text-align: left; margin: 6px auto 16px; padding-left: 22px; max-width: 320px; color: var(--muted); line-height: 1.5; }
+.duel-steps li { margin: 6px 0; padding-left: 4px; }
+.duel-steps li::marker { color: var(--g1); font-weight: 800; }
+
+/* отсчёт 3-2-1 */
+.cd-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; min-height: 70vh; text-align: center; }
+.cd-label { font-family: Rubik, sans-serif; font-weight: 700; font-size: 18px; letter-spacing: .04em; text-transform: uppercase; }
+.cd-ring { width: 220px; height: 220px; border-radius: 50%; display: grid; place-items: center; position: relative;
+  background: radial-gradient(circle, rgba(139,123,255,.28), transparent 68%); box-shadow: 0 0 0 3px rgba(139,123,255,.55), 0 0 46px rgba(139,123,255,.55), inset 0 0 40px rgba(139,123,255,.25); }
+.cd-ring::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 2px solid var(--g1); opacity: .0; animation: cdring .9s ease-out infinite; }
+.cd-num { font-family: Rubik, sans-serif; font-weight: 900; font-size: 128px; line-height: 1; color: var(--g1);
+  text-shadow: 0 0 18px rgba(199,244,100,.75), 0 0 52px rgba(199,244,100,.5); animation: cdpop .9s ease-out both; }
+.cd-num.go { font-size: 76px; color: #fff; text-shadow: 0 0 18px rgba(139,123,255,.9), 0 0 52px rgba(139,123,255,.7); }
+@keyframes cdpop { 0% { transform: scale(2.1); opacity: 0; } 22% { transform: scale(.94); opacity: 1; } 40% { transform: scale(1.04); } 62% { transform: scale(1); opacity: 1; } 100% { opacity: .35; transform: scale(.98); } }
+@keyframes cdring { 0% { transform: scale(.86); opacity: .8; } 100% { transform: scale(1.18); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cd-num, .cd-ring::after { animation: none; } }
+.light .cd-num { color: var(--brand); text-shadow: 0 0 22px rgba(106,76,255,.45); }
+.light .cd-num.go { color: var(--brand); }
+.light .cd-ring::after { border-color: var(--brand); }
