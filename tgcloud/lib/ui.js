@@ -1,6 +1,6 @@
 import { api, kv } from 'sdk';
 
-export const APP = 'https://qadam.vercel.app';
+export const APP = 'https://qadam2.vercel.app';
 // Telegram-ID администраторов (для /broadcast), например [123456789]. Свой ID покажет команда /myid.
 export const ADMIN_IDS = [];
 
