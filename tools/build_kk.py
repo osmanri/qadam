@@ -21,6 +21,8 @@ for t in TRACKS:
         quiz = []
         for qi, (src, tr) in enumerate(zip(l["quiz"], k["quiz"])):
             item = {"q": tr["q"], "explain": tr.get("explain", src.get("explain", ""))}
+            if tr.get("ctx"):
+                item["ctx"] = tr["ctx"]
             if code_cache.get(f"{l['id']}#{qi}"):
                 item["code"] = code_cache[f"{l['id']}#{qi}"]
             if "options" in src:

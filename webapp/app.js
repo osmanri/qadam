@@ -27,7 +27,7 @@ function applyContentLang() {
       const kl = (K.lessons || {})[l.id]; if (!kl) return;
       l.title = kl.title; l.theory = kl.theory; l.tip = kl.tip; if (kl.code) l.code = kl.code;
       l.quiz.forEach((q, i) => { const kq = kl.quiz[i]; if (!kq) return;
-        q.q = kq.q; if (kq.code) q.code = kq.code; if (kq.explain) q.explain = kq.explain; if (kq.options && q.options) q.options = kq.options;
+        q.q = kq.q; if (kq.code) q.code = kq.code; if (kq.ctx) q.ctx = kq.ctx; if (kq.explain) q.explain = kq.explain; if (kq.options && q.options) q.options = kq.options;
         if (kq.hint) q.hint = kq.hint; if (kq.answers) q.answers = kq.answers; });
     });
   });
@@ -975,7 +975,7 @@ function blitzPool() {
   const own = myTrack().lessons.filter(l => isUnlocked(l.id)).map(l => l.id);
   const extra = C.tracks.flatMap(t => t.lessons).filter(l => isPassed(l.id) && !own.includes(l.id)).map(l => l.id);
   const gather = (ids, strict) => ids.flatMap(id => LESSON[id].quiz.map((q, i) => [id, i, q])
-    .filter(([, , q]) => !q.input && q.options && q.options.length >= 2 && (!strict || !q.code)).map(([id, i]) => [id, i]));
+    .filter(([eid, , q]) => !eid.startsWith("ent_") && !q.input && q.options && q.options.length >= 2 && (!strict || !q.code)).map(([id, i]) => [id, i]));
   let pool = gather([...own, ...extra], true);
   if (pool.length < 12) pool = gather([...own, ...extra], false);
   if (pool.length < 5) pool = gather(C.tracks.flatMap(t => t.lessons).map(l => l.id), false);
@@ -1023,7 +1023,7 @@ function blCountdown() {
 }
 function duelPool(t, seed) {
   const gather = strict => t.lessons.flatMap(l => LESSON[l.id].quiz.map((q, i) => [l.id, i, q])
-    .filter(([, , q]) => !q.input && q.options && q.options.length >= 2 && (!strict || !q.code)).map(([id, i]) => [id, i]));
+    .filter(([eid, , q]) => !eid.startsWith("ent_") && !q.input && q.options && q.options.length >= 2 && (!strict || !q.code)).map(([id, i]) => [id, i]));
   let pool = gather(true); if (pool.length < 12) pool = gather(false);
   return shuf(pool, mul32(seed));
 }
@@ -1471,7 +1471,7 @@ SCREENS.lesson = ({ id, step = 0 }) => {
       <div class="panel lesson-text reveal"><div style="font-size:34px;margin-bottom:6px">${em(l.emoji)}</div>${blocks}</div>
       <div class="sticky-bottom"><button class="btn shine" data-act="step" data-id="${id}" data-step="1">Понятно, дальше</button></div>`;
   }
-  return head + `${codeWindow(l.code, id, true)}
+  return head + `${l.code ? codeWindow(l.code, id, true) : ""}
     <div class="tip reveal"><div>💡 ${esc(l.tip)}</div></div>
     ${pzOf(id) ? `<button class="panel pz-entry" data-act="openPz" data-id="${id}">${ico("puzzle", 30)}<div class="grow"><b>Собери код из блоков</b><br><small class="muted">Без печати: расставь строки по порядку</small></div>${pzDone().includes(id) ? ico("check", 26) : `<span class="pz-go">›</span>`}</button>` : ""}
     <div class="panel" style="margin-top:12px"><div class="row"><span style="font-size:26px">🧠</span>
@@ -1515,6 +1515,7 @@ SCREENS.quiz = () => {
   const sub = Q.mode === "lesson" ? `${em(t.emoji)} ${esc(l.title)}` : `🔁 Работа над ошибками · ${esc(l.title)}`;
   return `${topbar(`Задание ${Q.pos + 1} из ${n}`, sub, "✕")}
     ${seg(Q.pos / n * 100, "Практика")}
+    ${q.ctx ? `<div class="ctx-note">${esc(q.ctx)}</div>` : ""}
     <div class="q-title">${esc(q.q)}</div>
     ${q.code ? `<div style="margin-bottom:14px">${codeWindow(q.code, lid)}</div>` : ""}
     ${Q.revealed ? "" : kodikFab(lid, qi)}

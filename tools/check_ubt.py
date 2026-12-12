@@ -9,6 +9,8 @@ import ubt  # noqa: E402
 
 bad = 0
 for lid, d in ubt.LESSONS.items():
+    if lid.startswith("ent_"):   # задания сборника: программы с input(), проверены отдельно
+        continue
     for qi, q in enumerate(d["quiz"]):
         tag = f"{lid}[{qi}]"
         if q["kind"] == "mc":

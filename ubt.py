@@ -13,9 +13,9 @@ SUBJECT_UBT = "Подготовка к ҰБТ"
 UBT_GRADE = 12
 
 
-def M(q, opts, ans, ex, code=None):
+def M(q, opts, ans, ex, code=None, ctx=None):
     """Вопрос с выбором: q=(ru, kk); opts=(список ru, список kk); ex=(ru, kk)."""
-    return {"kind": "mc", "q": q, "opts": opts, "ans": ans, "ex": ex, "code": code}
+    return {"kind": "mc", "q": q, "opts": opts, "ans": ans, "ex": ex, "code": code, "ctx": ctx}
 
 
 def I(q, answers, hint, ex, code=None):
@@ -558,12 +558,15 @@ for _lid in ("ubt_num", "ubt_logic"):
 
 
 # ───────────────────────── Раздел программы ─────────────────────────
+import ubt_book  # noqa: E402  (задания из сборника, см. ubt_book.py)
+
 UBT_SECTIONS = [
     (("Компьютерные системы", "Компьютерлік жүйелер"), ["ubt_hw", "ubt_net", "ubt_sec"]),
     (("Информационные процессы", "Ақпараттық процестер"), ["ubt_info", "ubt_num", "ubt_logic", "ubt_media"]),
     (("Компьютерное мышление", "Компьютерлік ойлау"), ["ubt_algo", "ubt_py1", "ubt_py2", "ubt_py3"]),
     (("Создание информационных объектов", "Ақпараттық объектілерді жасау"), ["ubt_html", "ubt_xl", "ubt_db"]),
 ]
+UBT_SECTIONS += ubt_book.register(lesson, M)
 UBT_TRACK = {"id": "ubt", "grades": [UBT_GRADE], "subject": SUBJECT_UBT, "emoji": "🎓", "color": "#2F7D6B",
              "title": ("Тесты по информатике", "Информатикадан тесттер"),
              "subtitle": ("Задачи в формате ҰБТ по темам спецификации", "ҰБТ форматындағы спецификация тақырыптары бойынша тапсырмалар")}
@@ -580,7 +583,9 @@ def new_lessons():
             else:
                 item = {"input": True, "q": q["q"][0], "answers": list(q["answers"]), "hint": q["hint"][0], "explain": q["ex"][0]}
             if q["code"]:
-                item["code"] = q["code"]
+                item["code"] = q["code"][0] if isinstance(q["code"], tuple) else q["code"]
+            if q.get("ctx"):
+                item["ctx"] = q["ctx"][0]
             quiz.append(item)
         l = {"emoji": d["emoji"], "title": d["title"][0], "theory": d["theory"][0], "tip": d["tip"][0], "quiz": quiz}
         if d["code"]:

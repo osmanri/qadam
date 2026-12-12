@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 import ubt  # noqa: E402
 
 cache = ROOT / "tools" / "kk_cache"
+book_codes = {}
 for lid, d in ubt.LESSONS.items():
     quiz = []
     for qi, q in enumerate(d["quiz"]):
@@ -23,12 +24,17 @@ for lid, d in ubt.LESSONS.items():
             item["hint"] = q["hint"][1]
             item["answers"] = list(q["answers"])
         item["explain"] = q["ex"][1]
+        if q.get("ctx"):
+            item["ctx"] = q["ctx"][1]
+        if isinstance(q["code"], tuple):
+            book_codes[f"{lid}#{qi}"] = q["code"][1]
         quiz.append(item)
     out = {"title": d["title"][1], "theory": d["theory"][1], "tip": d["tip"][1], "quiz": quiz}
     (cache / f"{lid}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 
 code_f = cache / "_code.json"
 codes = json.loads(code_f.read_text(encoding="utf-8")) if code_f.exists() else {}
+codes.update(book_codes)
 for lid, d in ubt.LESSONS.items():
     if isinstance(d["code"], tuple):
         codes[lid] = d["code"][1]
