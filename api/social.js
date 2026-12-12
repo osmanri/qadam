@@ -7,8 +7,10 @@
    Открой в браузере https://ваш-сайт/api/social — покажет, что подключено (значения не раскрываются). */
 const crypto = require("crypto");
 
-const URL_ = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "";
-const TOKEN_ = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "";
+// Upstash-интеграция может добавить свой префикс к именам (например STORAGE_KV_REST_API_URL), поэтому ищем по окончанию имени
+const envBy = re => { const k = Object.keys(process.env).find(n => re.test(n) && process.env[n]); return k ? process.env[k] : ""; };
+const URL_ = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || envBy(/(KV_REST_API_URL|UPSTASH_REDIS_REST_URL)$/);
+const TOKEN_ = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || envBy(/(KV_REST_API_TOKEN|UPSTASH_REDIS_REST_TOKEN)$/);
 const ONLINE_MS = 70000;          // «в сети»: приложение присылало сигнал не позже, чем минуту назад
 const ROOM_TTL = 3600;            // комната живёт час
 const START_DELAY = 6500;         // от входа друга до старта: 3 с «Друг зашёл!» + отсчёт 3-2-1
