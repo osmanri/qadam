@@ -280,11 +280,15 @@ code, pre { font-family: var(--mono); }
 @keyframes flicker { 0%, 100% { transform: scale(1) rotate(-4deg); } 50% { transform: scale(1.12) rotate(4deg); } }
 
 /* Animata · list/marquee */
-.marquee { overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
-.marquee-track { display: flex; gap: 8px; width: max-content; animation: marquee 30s linear infinite; }
+.marquee { overflow: hidden; position: relative; contain: layout paint; }
+.marquee::before, .marquee::after { content: ""; position: absolute; top: 0; bottom: 0; width: 34px; z-index: 1; pointer-events: none; }
+.marquee::before { left: 0; background: linear-gradient(90deg, var(--bg), transparent); }
+.marquee::after { right: 0; background: linear-gradient(270deg, var(--bg), transparent); }
+.marquee-track { display: flex; gap: 8px; width: max-content; animation: marquee 60s linear infinite; will-change: transform; backface-visibility: hidden; transform: translate3d(0, 0, 0); }
 .marquee-track span { background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 7px 13px; font-size: 13px; white-space: nowrap; }
 .marquee-track span.off { color: var(--muted); }
-@keyframes marquee { to { transform: translateX(-50%); } }
+@keyframes marquee { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+@media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; } }
 
 /* Animata · skeleton / loading */
 .skeleton { border-radius: 16px; background: linear-gradient(90deg, var(--panel) 25%, var(--panel-2) 50%, var(--panel) 75%); background-size: 200% 100%; animation: skel 1.3s infinite; }
