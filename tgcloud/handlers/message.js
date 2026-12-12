@@ -1,5 +1,5 @@
 import { api, tasks } from 'sdk';
-import { T, ADMIN_IDS, LANG_FIRST, getLang, saveUser, guard, show, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
+import { T, ADMIN_IDS, LANG_FIRST, getLang, saveUser, guard, show, challengeKb, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
 
 export default async function (message) {
   if (!message.from || !message.chat || message.chat.type !== 'private' || !message.text) return;
@@ -29,6 +29,12 @@ async function run(message) {
     return;
   }
 
+  if (cmd === '/start' && /^c-[A-Za-z0-9_-]{1,40}$/.test(args)) {   // друг прислал вызов в Блице
+    const cl = (await getLang(uid)) || (message.from.language_code === 'kk' ? 'kk' : 'ru');
+    await saveUser(uid, name, null);
+    await show(chatId, cl, T[cl].challenge, challengeKb(cl, args), [message.message_id]);
+    return;
+  }
   if (cmd === '/start') await saveUser(uid, name, null);
   const lang = await getLang(uid);
   const mine = [message.message_id];

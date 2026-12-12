@@ -86,6 +86,7 @@ const api = {
   async review(p) { return ONLINE ? api.call("/api/review", p) : demo.review(p); },
   async goal(n) { return demo.goal(n); },
   async blitz(p) { return demo.blitz(p); },
+  async bug(p) { return demo.bug(p); },
   async askStream(p, onDelta) {
     if (!(tg && tg.initData)) return "🤖 Пикс живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!";
     const fail = st => st.includes("404") ? "🤖 Пикс ещё не подключён на сервере. Скажи учителю!"
@@ -124,6 +125,8 @@ const api = {
     }
   },
 };
+
+const petEnergy = d => { const p = d.pet || { e: 60, t: Date.now() }; return Math.max(0, Math.min(100, p.e - (Date.now() - p.t) / 36e5 * 1.5)); };
 
 const demo = {
   load() {
@@ -165,8 +168,9 @@ const demo = {
     return this.load() || { name: (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) || "Гость",
       grade: null, stars: 0, streak: 0, lastDay: null, results: {}, mistakes: [], achievements: [], log: [] };
   },
-  touch(d) {
+  touch(d, feed = 20) {
     const t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+    d.pet = { e: Math.min(100, petEnergy(d) + feed), t: Date.now() };   // любое занятие подкармливает Пикса
     d.act = d.act || {}; d.act[t] = (d.act[t] || 0) + 1;          // активность по дням (для цели недели)
     d.act = Object.fromEntries(Object.keys(d.act).sort().slice(-35).map(k => [k, d.act[k]]));
     if (d.lastDay === t) return;
@@ -195,12 +199,15 @@ const demo = {
       { id: 0, name: d.name, grade: d.grade, stars: d.stars }].sort((a, b) => b.stars - a.stars);
     return { user: { id: 0, name: d.name, grade: d.grade, stars: d.stars, streak, rank, toNext },
       results: d.results, mistakes: d.mistakes, achievements: d.achievements, exams: {}, className: null,
-      act: d.act || {}, goal: d.goal || 4, blitz: d.blitz || 0,
+      act: d.act || {}, goal: d.goal || 4, blitz: d.blitz || 0, pet: Math.round(petEnergy(d)), bugs: d.bugs || [],
       top, topWeek: top.map(r => ({ ...r, stars: Math.round(r.stars / 3) })) };
   },
   grade(g) { const d = this.get(); d.grade = g; this.save(d); return this.state(); },
   goal(n) { const d = this.get(); d.goal = n; this.save(d); return this.state(); },
-  blitz({ score }) { const d = this.get(); d.blitz = Math.max(d.blitz || 0, score); this.touch(d); this.save(d); return { state: this.state() }; },
+  blitz({ score }) { const d = this.get(); d.blitz = Math.max(d.blitz || 0, score); this.touch(d, 15); this.save(d); return { state: this.state() }; },
+  bug({ id }) { const d = this.get(); d.bugs = d.bugs || []; let gained = 0;
+    if (!d.bugs.includes(id)) { d.bugs.push(id); d.stars += 1; gained = 1; }
+    this.touch(d, 15); this.save(d); return { gained, state: this.state() }; },
   result({ lid, correct, total, wrong, right }) {
     const d = this.get();
     const prev = d.results[lid] ? d.results[lid][0] : 0;
@@ -781,7 +788,11 @@ SCREENS.home = () => {
   const badges = S.achievements.map(c => ACH[c]).filter(Boolean);
   const marquee = [...badges.map(a => `<span>${em(a.emoji)} ${esc(a.title)}</span>`),
     ...C.achievements.filter(a => !S.achievements.includes(a.code)).map(a => `<span class="off">🔒 ${esc(a.title)}</span>`)].join("");
+  const chBanner = CH ? `<section class="panel challenge spot"><div class="row"><span class="tile-ico">${picon("flash-1", 40, "gold")}</span>
+    <div class="grow"><b>Вызов от друга!</b><div><small class="muted">Побей его результат:</small> <b class="ch-num">${CH.score}</b></div></div></div>
+    <button class="btn shine" style="margin-top:12px" data-act="duelAccept">Принять вызов</button></section>` : "";
   return `${brandbar()}
+  ${chBanner}
   <section class="hero">
     ${heroBg()}
     <div class="content">
@@ -811,12 +822,15 @@ SCREENS.home = () => {
       ${next ? "Продолжить урок" : "Открыть курс"}</button>
   </div>
 
+  ${pixCard()}
   ${goalHtml()}
-  <button class="panel blitz-card spot" data-act="blitzOpen">
-    <span class="tile-ico">${picon("flash-1", 40, "gold")}</span>
-    <span class="grow"><b class="bt">Блиц</b><small class="muted">60 секунд на максимум вопросов</small></span>
-    <span class="bl-rec"><small>рекорд</small><b>${S.blitz || 0}</b></span>
-  </button>
+  <div class="section"><h3>Игры</h3></div>
+  <div class="grid2">
+    <button class="panel game-tile" data-act="blitzOpen"><span class="tile-ico">${picon("flash-1", 40, "gold")}</span>
+      <b>Блиц</b><small class="muted"><span>рекорд</span> ${S.blitz || 0}</small></button>
+    <button class="panel game-tile" data-go="bugs"><span class="tile-ico">${picon("target-3", 40, "orange")}</span>
+      <b>Охота на баги</b><small class="muted">${(S.bugs || []).length} из ${bugList().length}</small></button>
+  </div>
 
   <div class="section"><h3>Разделы</h3></div>
   <div class="grid2 static-grid">
@@ -836,6 +850,60 @@ SCREENS.home = () => {
   <p class="muted center" style="font-size:11px;margin-top:10px;opacity:.7"><span>Иконки:</span> <a href="https://github.com/webalys-hq/streamline-vectors" target="_blank" rel="noopener" style="color:inherit">Streamline</a> (CC BY 4.0)</p>`;
 };
 
+
+/* ── Пикс-питомец: живёт на главной, бодрится от занятий и скучает без них ── */
+const PIX_FACTS = [
+  ["Первый компьютерный баг был настоящим: в 1947 году в реле застряла моль.", "Алғашқы компьютер багы нағыз болған: 1947 жылы релеге көбелек қысылып қалған."],
+  ["Слово «бит» произошло от binary digit — двоичная цифра.", "«Бит» сөзі binary digit — екілік цифр дегеннен шыққан."],
+  ["В одном байте 8 бит, и он может хранить число от 0 до 255.", "Бір байтта 8 бит бар, ол 0-ден 255-ке дейінгі санды сақтай алады."],
+  ["Первой программисткой считают Аду Лавлейс: она писала программы ещё в 1843 году.", "Тұңғыш бағдарламашы Ада Лавлейс болып саналады: ол 1843 жылы-ақ бағдарлама жазған."],
+  ["Язык Python назван в честь комедийного шоу «Монти Пайтон», а не змеи.", "Python тілі жыланның емес, «Монти Пайтон» комедиялық шоуының құрметіне аталған."],
+  ["Компьютер понимает только 0 и 1, но из них собирают и музыку, и видео, и игры.", "Компьютер тек 0 мен 1-ді түсінеді, бірақ олардан музыка да, бейне де, ойын да жасалады."],
+  ["Первая компьютерная мышь была деревянной: её сделали в 1964 году.", "Тұңғыш компьютер тінтуірі ағаштан жасалған: оны 1964 жылы құрастырған."],
+  ["Пароль из длинной фразы взломать намного сложнее, чем короткий с цифрами.", "Ұзын сөйлемнен жасалған құпиясөзді қысқа, цифрлы құпиясөзге қарағанда бұзу әлдеқайда қиын."],
+  ["Программисты считают с нуля: первый элемент списка имеет номер 0.", "Бағдарламашылар нөлден санайды: тізімнің бірінші элементінің нөмірі 0."],
+  ["Слово «алгоритм» пошло от имени учёного аль-Хорезми, жившего больше 1000 лет назад.", "«Алгоритм» сөзі мың жылдан астам бұрын өмір сүрген ғалым әл-Хорезми есімінен шыққан."],
+  ["Одну ошибку в программе иногда ищут часами: отладка — главное умение программиста.", "Бағдарламадағы бір қатені кейде сағаттап іздейді: жөндеу — бағдарламашының басты шеберлігі."],
+  ["Если застрял на задаче, объясни её вслух: ошибка часто находится сама.", "Тапсырмада тұрып қалсаң, оны дауыстап түсіндір: қате көбіне өзі табылады."],
+];
+const pixLevel = () => Math.min(6, 1 + Math.floor((S.user.stars || 0) / 12));
+const pixMood = () => (S.pet == null ? 60 : S.pet) >= 60 ? "happy" : (S.pet >= 30 ? "ok" : "sad");
+function pixSvg(mood, lvl, size = 150) {
+  const eyes = mood === "happy" ? `<path d="M70 108 q9 -12 18 0 M112 108 q9 -12 18 0" fill="none" stroke="#c7f464" stroke-width="7" stroke-linecap="round"/>`
+    : mood === "ok" ? `<circle cx="80" cy="106" r="8" fill="#c7f464"/><circle cx="120" cy="106" r="8" fill="#c7f464"/>`
+    : `<path d="M70 108 h18 M112 108 h18" stroke="#c7f464" stroke-width="7" stroke-linecap="round" opacity=".8"/>`;
+  const mouth = mood === "happy" ? `<path d="M88 124 q12 13 24 0" fill="none" stroke="#c7f464" stroke-width="6" stroke-linecap="round"/>`
+    : mood === "ok" ? `<path d="M92 128 h16" stroke="#c7f464" stroke-width="6" stroke-linecap="round"/>`
+    : `<path d="M90 132 q10 -10 20 0" fill="none" stroke="#c7f464" stroke-width="6" stroke-linecap="round"/>`;
+  return `<svg class="pix mood-${mood}" viewBox="0 0 200 200" width="${size}" height="${size}" aria-hidden="true">
+    <defs><linearGradient id="pixg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b6bff"/><stop offset="1" stop-color="#4b2fe6"/></linearGradient></defs>
+    <ellipse cx="100" cy="188" rx="50" ry="8" fill="#000" opacity=".25"/>
+    <rect x="62" y="162" width="28" height="22" rx="9" fill="#4b2fe6"/><rect x="110" y="162" width="28" height="22" rx="9" fill="#4b2fe6"/>
+    <rect x="26" y="98" width="16" height="40" rx="8" fill="#6a4cff"/><rect x="158" y="98" width="16" height="40" rx="8" fill="#6a4cff"/>
+    <rect x="40" y="56" width="120" height="112" rx="36" fill="url(#pixg)"/>
+    ${lvl >= 5 ? `<rect x="46" y="150" width="108" height="14" rx="7" fill="#ff6b8a"/><rect x="116" y="156" width="18" height="30" rx="7" fill="#ff6b8a"/>` : ""}
+    <rect x="54" y="72" width="92" height="70" rx="24" fill="#12142b"/>
+    <g class="pix-eyes">${eyes}</g>${mouth}
+    ${lvl >= 3 ? `<circle cx="62" cy="126" r="7" fill="#ff8fb1" opacity=".7"/><circle cx="138" cy="126" r="7" fill="#ff8fb1" opacity=".7"/>` : ""}
+    ${lvl >= 4 ? `<rect x="64" y="92" width="32" height="30" rx="10" fill="none" stroke="#fff" stroke-width="4"/><rect x="104" y="92" width="32" height="30" rx="10" fill="none" stroke="#fff" stroke-width="4"/><path d="M96 106 h8" stroke="#fff" stroke-width="4"/>` : ""}
+    ${lvl >= 2 ? `<path d="M44 92 V78 A56 56 0 0 1 156 78 V92" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/><rect x="34" y="88" width="14" height="34" rx="7" fill="#c7f464"/><rect x="152" y="88" width="14" height="34" rx="7" fill="#c7f464"/>` : ""}
+    ${lvl >= 6 ? `<path d="M76 56 L82 32 L94 46 L100 26 L106 46 L118 32 L124 56 Z" fill="#ffd24a" stroke="#c98a00" stroke-width="3" stroke-linejoin="round"/>`
+      : `<path d="M100 56 V34" stroke="#c7f464" stroke-width="6" stroke-linecap="round"/><circle class="pix-bulb" cx="100" cy="28" r="9" fill="#c7f464"/>`}
+  </svg>`;
+}
+function pixCard() {
+  const mood = pixMood(), lvl = pixLevel(), e = S.pet == null ? 60 : S.pet, left = 12 - (S.user.stars % 12);
+  const say = mood === "happy" ? "Я бодр и полон сил!" : mood === "ok" ? "Давай ещё позанимаемся?" : "Я скучаю… реши пару заданий!";
+  return `<section class="panel pix-card spot">
+    <button class="pix-wrap" data-act="pixTap" aria-label="Пикс">${pixSvg(mood, lvl)}</button>
+    <div class="pix-info">
+      <div class="pix-bubble" id="pix-say">${say}</div>
+      <div class="pix-meta"><b>Пикс</b><span class="pix-lvl"><span>уровень</span> <b>${lvl}</b></span></div>
+      <div class="pix-bar"><i style="width:${e}%"></i></div>
+      <small class="muted"><span>энергия</span>${lvl < 6 ? ` · <span>ещё</span> <b>${left}</b> <span>до нового уровня</span>` : ""}</small>
+    </div>
+  </section>`;
+}
 
 /* ── цель недели: сколько дней за неделю ученик занимался ── */
 const WD = { ru: ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"], kk: ["Дс", "Сс", "Ср", "Бс", "Жм", "Сн", "Жк"] };
@@ -857,14 +925,22 @@ function goalHtml() {
     <div class="week">${days.map((d, i) => `<span class="wd${act[d] ? " on" : ""}${d === now ? " now" : ""}"><i></i><em>${wd[i]}</em></span>`).join("")}</div>
   </div>`;
 }
-function shareText(text) {
-  const bot = (window.KK_CONFIG || {}).bot, link = bot ? "https://t.me/" + bot : location.origin;
+function shareText(text, link) {
+  const bot = (window.KK_CONFIG || {}).bot; link = link || (bot ? "https://t.me/" + bot : location.origin);
   const url = "https://t.me/share/url?url=" + encodeURIComponent(link) + "&text=" + encodeURIComponent(text);
   try { if (tg && tg.openTelegramLink) return tg.openTelegramLink(url); } catch (e) {}
   window.open(url, "_blank");
 }
 
 /* ── Блиц: 60 секунд, отвечай на максимум вопросов ── */
+const mul32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const shuf = (arr, rnd) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+/* вызов друга приходит ссылкой: c-<курс>-<число>-<очки>; у обоих игроков одинаковые вопросы в одинаковом порядке */
+function parseChallenge(str) {
+  const m = /^c-(.+)-(\d+)-(\d+)$/.exec(str || "");
+  return m && C.tracks.some(t => t.id === m[1]) ? { tid: m[1], seed: +m[2], score: +m[3] } : null;
+}
+let CH = null;
 const BL_SEC = 60;
 let BL = null;
 function blitzPool() {
@@ -878,7 +954,7 @@ function blitzPool() {
   return pool;
 }
 const blCur = () => { const [lid, qi] = BL.pool[BL.pos % BL.pool.length]; return LESSON[lid].quiz[qi]; };
-const blPerm = () => { BL.perm = fisher(blCur().options.map((_, i) => i)); BL.lastPick = null; };
+const blPerm = () => { const idx = blCur().options.map((_, i) => i); BL.perm = BL.duel ? shuf(idx, mul32(BL.duel.seed * 7919 + BL.pos)) : fisher(idx); BL.lastPick = null; };
 function blPlayHtml() {
   const q = blCur();
   const opts = BL.perm.map((i, k) => {
@@ -902,13 +978,25 @@ async function blFinish() {
   try { const r = await api.blitz({ score: BL.score }); S = r.state || S; } catch (e) {}
   if (stack.at(-1).name === "blitz") render(false);
 }
+function startDuel(tid, seed, target) {
+  const t = C.tracks.find(x => x.id === tid) || myTrack();
+  const gather = strict => t.lessons.flatMap(l => LESSON[l.id].quiz.map((q, i) => [l.id, i, q])
+    .filter(([, , q]) => !q.input && q.options && q.options.length >= 2 && (!strict || !q.code)).map(([id, i]) => [id, i]));
+  let pool = gather(true); if (pool.length < 12) pool = gather(false);
+  shuf(pool, mul32(seed));
+  BL = { phase: "play", pool, pos: 0, score: 0, right: 0, wrong: 0, combo: 0, lock: false, prev: S.blitz || 0, end: Date.now() + BL_SEC * 1000,
+         duel: { tid: t.id, seed, target } };
+  blPerm(); haptic(); stack.at(-1).name === "blitz" ? render(false) : go("blitz");
+}
+const duelLink = (tid, seed, score) => { const bot = (window.KK_CONFIG || {}).bot, code = `c-${tid}-${seed}-${score}`;
+  return bot ? `https://t.me/${bot}?start=${code}` : `${location.origin}/?c=${code}`; };
 SCREENS.blitz = () => {
   setAccent();
   if (!BL) BL = { phase: "intro" };
   if (BL.phase === "play") {
     after(() => { timers.forEach(clearInterval); timers = []; every(blTick, 200); });
     const left = Math.max(0, Math.ceil((BL.end - Date.now()) / 1000));
-    return `${topbar("Блиц", "", "✕")}
+    return `${topbar("Блиц", BL.duel ? "Дуэль с другом" : "", "✕")}
       <div class="bl-hud">
         <div class="bl-time"><span id="bl-time">${left}</span><small>сек</small></div>
         <div class="bl-bar"><i id="bl-bar" style="width:${Math.min(100, (BL.end - Date.now()) / (BL_SEC * 10))}%"></i></div>
@@ -918,18 +1006,26 @@ SCREENS.blitz = () => {
       <div id="bl-body">${blPlayHtml()}</div>`;
   }
   if (BL.phase === "over") {
-    const best = Math.max(S.blitz || 0, BL.score), tx = LANG === "kk"
-      ? `Мен Qadam Блицінде 60 секундта ${BL.score} ұпай жинадым! Сен көп жинай аласың ба?`
-      : `Я набрал ${BL.score} очков в Блице Qadam за 60 секунд! Сможешь больше?`;
-    after(() => { if (BL.record) { confetti(160); haptic("ok"); } else haptic("light"); });
+    const d = BL.duel, best = Math.max(S.blitz || 0, BL.score), T0 = d && d.target;
+    const win = T0 != null && BL.score > T0, draw = T0 != null && BL.score === T0;
+    const head = !d ? (BL.record ? "Новый рекорд!" : "Время вышло!") : T0 == null ? "Вызов готов!" : win ? "Ты победил(а)!" : draw ? "Ничья!" : "Друг впереди!";
+    const tx = LANG === "kk"
+      ? (d ? `Саған Qadam-да сынақ тастаймын: 60 секундта ${BL.score} ұпайдан көп жинап көр!` : `Мен Qadam Блицінде 60 секундта ${BL.score} ұпай жинадым! Сен көп жинай аласың ба?`)
+      : (d ? `Бросаю тебе вызов в Qadam: набери больше ${BL.score} очков за 60 секунд!` : `Я набрал ${BL.score} очков в Блице Qadam за 60 секунд! Сможешь больше?`);
+    after(() => { if (BL.record || win) { confetti(160); haptic("ok"); } else haptic("light"); });
+    const stats = d && T0 != null
+      ? `<div class="grid2">${skew(counter(BL.score), "ты")}${skew(counter(T0), "друг")}</div>`
+      : `<div class="grid2">${skew(counter(BL.right), "верных ответов")}${skew(counter(best), "рекорд")}</div>`;
     return `<div class="center" style="margin-top:26px">
       <div class="res-ico">${picon("flash-1", 72, "gold")}</div>
-      <h1 style="margin:14px 0 4px;font-size:30px">${rise(BL.record ? "Новый рекорд!" : "Время вышло!")}</h1>
-      <div class="bl-big"><span data-ticker="${BL.score}"></span></div><p class="muted" style="margin:0 0 16px">очков</p></div>
-      <div class="grid2">${skew(counter(BL.right), "верных ответов")}${skew(counter(best), "рекорд")}</div>
+      <h1 style="margin:14px 0 4px;font-size:28px">${rise(head)}</h1>
+      <div class="bl-big"><span data-ticker="${BL.score}"></span></div><p class="muted" style="margin:0 0 16px">${d && T0 == null ? "Отправь ссылку другу: у него будут те же вопросы." : "очков"}</p></div>
+      ${stats}
       <div style="margin-top:18px">
-        <button class="btn shine" data-act="blitzStart">Ещё раз</button>
-        <button class="btn ghost" style="margin-top:8px" data-act="share" data-text="${esc(tx)}">Поделиться</button>
+        ${d ? `<button class="btn shine" data-act="share" data-text="${esc(tx)}" data-link="${esc(duelLink(d.tid, d.seed, BL.score))}">${T0 == null ? "Бросить вызов другу" : "Бросить ответный вызов"}</button>`
+            : `<button class="btn shine" data-act="blitzStart">Ещё раз</button>
+               <button class="btn ghost" style="margin-top:8px" data-act="share" data-text="${esc(tx)}">Поделиться</button>`}
+        <button class="btn ghost" style="margin-top:8px" data-act="${d ? "blitzDuel" : "blitzOpenDuel"}">${d ? "Ещё раз" : "Дуэль с другом"}</button>
         <button class="btn ghost" style="margin-top:8px" data-act="home">В главное меню</button></div>`;
   }
   return `${topbar("Блиц", "60 секунд")}
@@ -940,7 +1036,48 @@ SCREENS.blitz = () => {
       <p class="muted">Ошибка отнимает 5 секунд, а 5 верных подряд добавляют 3.</p>
       <div style="max-width:200px;margin:14px auto">${skew(counter(S.blitz || 0), "твой рекорд")}</div>
       <button class="btn shine" data-act="blitzStart">Старт</button>
+      <button class="btn ghost" style="margin-top:8px" data-act="blitzDuel">Дуэль с другом</button>
+      <p class="muted" style="font-size:12.5px;margin-top:10px">Друг получит те же вопросы в том же порядке.</p>
     </div>`;
+};
+
+/* ── Охота на баги: найди строку с ошибкой и выбери исправление ── */
+let BG = null;
+const BUG_LV = { 1: "Новичок", 2: "Знаток", 3: "Эксперт" };
+const bugList = () => window.BUGS || [];
+const nextBug = () => bugList().find(b => !(S.bugs || []).includes(b.id));
+SCREENS.bugs = () => {
+  setAccent();
+  const list = bugList(), solved = S.bugs || [], nxt = nextBug();
+  const groups = [1, 2, 3].map(lv => `<div class="section"><h3>${BUG_LV[lv]}</h3></div><div class="bug-grid">${list.map((b, i) => [b, i]).filter(([b]) => b.lv === lv)
+    .map(([b, i]) => `<button class="bug-cell${solved.includes(b.id) ? " done" : ""}" data-act="bugOpen" data-id="${b.id}">${solved.includes(b.id) ? ico("check", 20) : i + 1}</button>`).join("")}</div>`).join("");
+  return `${topbar("Охота на баги", `${solved.length} из ${list.length}`)}
+    <div class="panel"><p class="muted" style="margin:0">В каждой программе спрятан один баг. Найди строку с ошибкой и исправь её.</p>
+      ${nxt ? `<button class="btn shine" style="margin-top:12px" data-act="bugOpen" data-id="${nxt.id}">Следующий баг</button>` : `<h3 style="margin:12px 0 0">Все баги найдены!</h3>`}</div>
+    ${groups}`;
+};
+SCREENS.bug = ({ id }) => {
+  setAccent();
+  const list = bugList(), b = list.find(x => x.id === id), n = list.indexOf(b) + 1;
+  if (!BG || BG.id !== id) BG = { id, stage: 1, miss: [], opts: shuf([0, 1, 2], Math.random), wrongFix: [], gained: 0 };
+  const fixed = BG.stage === 3, lines = b.code.map((line, i) => {
+    const text = fixed && i === b.bug ? b.fix[0] : line;
+    const cls = i === b.bug ? (fixed ? " ok" : BG.stage === 2 ? " bad" : "") : BG.miss.includes(i) ? " miss" : "";
+    return line === "" && i !== b.bug ? `<div class="bug-line empty"><span class="ln">${i + 1}</span><code> </code></div>`
+      : `<button class="bug-line${cls}" data-act="bugLine" data-i="${i}" ${BG.stage !== 1 ? "disabled" : ""}><span class="ln">${i + 1}</span><code>${esc(text) || " "}</code></button>`;
+  }).join("");
+  let tail = "";
+  if (BG.stage === 1) tail = `<p class="muted center" style="margin-top:14px">Нажми на строку, в которой баг</p>`;
+  else if (BG.stage === 2) tail = `<p class="center" style="margin:14px 0 8px"><b>Нашёл! Теперь выбери, как исправить</b></p>
+    <div class="options">${BG.opts.map(k => `<button class="option bug-opt${BG.wrongFix.includes(k) ? " wrong" : ""}" data-act="bugFix" data-k="${k}"><code>${esc(b.fix[k])}</code></button>`).join("")}</div>`;
+  else tail = `<div class="panel bug-out"><small class="muted">Вывод программы</small><pre>${esc(b.out)}</pre></div>
+    <div class="panel"><div class="center"><h2 style="margin:0 0 6px">${rise("Баг пойман!")}</h2></div><small class="muted">Почему так</small><p style="margin:4px 0 0">${esc(b.why[LANG] || b.why.ru)}</p>
+      ${BG.gained ? `<div style="max-width:220px;margin:12px auto 0">${skew(`+${BG.gained} ${ico("star", 26)}`, "звезда за баг")}</div>` : ""}</div>
+    <div class="sticky-bottom">${nextBug() ? `<button class="btn shine" data-act="bugOpen" data-id="${nextBug().id}">Следующий баг</button>` : ""}
+      <button class="btn ghost" style="margin-top:8px" data-act="back">К списку багов</button></div>`;
+  return `${topbar("Охота на баги", `№ ${n}`)}
+    <div class="panel"><small class="muted">Задача</small><p style="margin:4px 0 0">${esc(b.goal[LANG] || b.goal.ru)}</p></div>
+    <div class="bug-code">${lines}</div>${tail}`;
 };
 
 SCREENS.tracks = () => `
@@ -1428,7 +1565,29 @@ const ACTIONS = {
   },
   flip: el => { el.classList.toggle("on"); haptic(); },
   goal() { const o = [3, 4, 5, 7], g = S.goal || 4; haptic(); api.goal(o[(o.indexOf(g) + 1) % o.length]).then(st => { S = st; render(false); }); },
-  share(el) { haptic(); shareText(el.dataset.text); },
+  share(el) { haptic(); shareText(el.dataset.text, el.dataset.link); },
+  pixTap(el) {
+    haptic("light");
+    const f = PIX_FACTS[Math.floor(Math.random() * PIX_FACTS.length)], say = document.getElementById("pix-say");
+    if (say) say.textContent = tr(f[LANG === "kk" ? 1 : 0]);
+    const svg = el.querySelector("svg"); if (svg) { svg.classList.remove("jump"); void svg.getBoundingClientRect(); svg.classList.add("jump"); }
+  },
+  blitzDuel() { startDuel(myTrack().id, 100000 + Math.floor(Math.random() * 900000), null); },
+  blitzOpenDuel() { BL = { phase: "intro" }; render(false); },
+  duelAccept() { const c = CH; CH = null; if (c) startDuel(c.tid, c.seed, c.score); },
+  bugOpen(el) { haptic(); BG = null; go("bug", { id: el.dataset.id }, stack.at(-1).name === "bug"); },
+  bugLine(el) {
+    const b = bugList().find(x => x.id === BG.id), i = +el.dataset.i;
+    if (i === b.bug) { BG.stage = 2; haptic("ok"); render(false); return; }
+    haptic("error"); if (!BG.miss.includes(i)) BG.miss.push(i); toast(tr("Здесь всё в порядке. Ищи дальше!")); render(false);
+  },
+  async bugFix(el) {
+    const k = +el.dataset.k, b = bugList().find(x => x.id === BG.id);
+    if (k !== 0) { haptic("error"); if (!BG.wrongFix.includes(k)) BG.wrongFix.push(k); toast(tr("Не то. Попробуй ещё!")); render(false); return; }
+    const r = await api.bug({ id: b.id }); S = r.state || S; BG.gained = r.gained || 0; BG.stage = 3; haptic("ok");
+    if (BG.gained) confetti(90);
+    render(false);
+  },
   blitzOpen() { haptic(); BL = null; go("blitz"); },
   blitzStart() {
     const pool = fisher(blitzPool().slice());
@@ -1500,6 +1659,11 @@ async function boot() {
       <h2>Не удалось загрузить</h2><p class="muted">Проверьте интернет и откройте приложение ещё раз.</p></div>`;
     return;
   }
+  try {
+    const u = new URL(location.href), raw = u.searchParams.get("c") || (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param);
+    CH = parseChallenge(raw);
+    if (u.searchParams.has("c")) { u.searchParams.delete("c"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
+  } catch (e) {}
   stack.length = 0;
   go(S.user.grade ? "home" : "grade");
 }

@@ -792,3 +792,50 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .bl-big { font: 700 68px/1 var(--serif); background: linear-gradient(90deg, var(--g1), var(--g3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .bl-intro p { margin: 6px 0; }
 .res-ico { display: flex; justify-content: center; }
+
+/* ═════════════ Qadam: Пикс, игры, баги ═════════════ */
+.pix-card { display: flex; align-items: center; gap: 14px; margin-top: 12px; padding: 12px 16px 12px 8px; }
+.pix-wrap { flex: none; line-height: 0; border-radius: 24px; }
+.pix { animation: pixfloat 3.2s ease-in-out infinite; overflow: visible; }
+.pix.jump { animation: pixjump .7s var(--spring); }
+.pix-eyes { transform-origin: 100px 107px; animation: pixblink 4.5s infinite; }
+.pix-bulb { animation: pixglow 2s ease-in-out infinite; }
+.mood-sad { filter: saturate(.55); }
+.mood-sad .pix-bulb { animation: none; opacity: .35; }
+@keyframes pixfloat { 50% { transform: translateY(-5px); } }
+@keyframes pixjump { 0% { transform: none; } 35% { transform: translateY(-18px) rotate(-4deg); } 70% { transform: translateY(0) rotate(3deg); } 100% { transform: none; } }
+@keyframes pixblink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes pixglow { 50% { opacity: .45; } }
+.pix-info { flex: 1; display: flex; flex-direction: column; gap: 7px; }
+.pix-bubble { position: relative; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 16px; padding: 9px 12px; font-size: 13.5px; line-height: 1.35; min-height: 40px; }
+.pix-bubble::before { content: ""; position: absolute; left: -7px; top: 18px; width: 12px; height: 12px; background: var(--panel-2); border-left: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); transform: rotate(45deg); }
+.pix-meta { display: flex; align-items: baseline; justify-content: space-between; }
+.pix-lvl { color: var(--muted); font-size: 12.5px; } .pix-lvl b { color: var(--g1); font-size: 15px; }
+.pix-bar { height: 9px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.pix-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--g1), var(--g3)); transition: width .6s var(--ease); }
+
+.game-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; cursor: pointer; margin-top: 0 !important; }
+.game-tile b { font: 700 18px/1.2 var(--serif); }
+.game-tile small b { font: inherit; color: var(--g1); }
+.challenge { margin-top: 12px; border-color: color-mix(in srgb, var(--g1) 55%, transparent); background: linear-gradient(120deg, color-mix(in srgb, var(--g1) 14%, var(--panel)), var(--panel)); }
+.challenge .row { display: flex; align-items: center; gap: 12px; }
+.ch-num { font: 700 22px var(--serif); color: var(--g1); }
+
+.bug-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 8px; }
+.bug-cell { height: 54px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line-2); font: 700 17px var(--serif); display: flex; align-items: center; justify-content: center; }
+.bug-cell.done { background: color-mix(in srgb, var(--ok) 18%, var(--panel)); border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+.bug-code { margin-top: 12px; background: #0b0c1c; border: 1px solid var(--line-2); border-radius: 18px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.bug-line { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border-radius: 12px; border: 1px solid transparent; color: #e8e9ff; }
+.bug-line .ln { flex: none; width: 18px; color: #6e72a8; font: 12px var(--mono); text-align: right; }
+.bug-line code { font: 600 14px/1.4 var(--mono); white-space: pre; overflow-x: auto; }
+.bug-line:not([disabled]):active, .bug-line:not([disabled]):hover { background: rgba(255,255,255,.07); }
+.bug-line.miss { opacity: .4; }
+.bug-line.bad { background: color-mix(in srgb, var(--bad) 22%, transparent); border-color: var(--bad); }
+.bug-line.ok { background: color-mix(in srgb, var(--ok) 20%, transparent); border-color: var(--ok); }
+.bug-line.empty { height: 14px; padding: 0 10px; }
+.bug-opt code { font: 600 14px var(--mono); white-space: pre; }
+.bug-opt.wrong { animation: shake .4s; }
+.bug-out { margin-top: 12px; } .bug-out pre { margin: 6px 0 0; padding: 10px 12px; border-radius: 12px; background: #0b0c1c; color: #c7f464; font: 600 14px var(--mono); white-space: pre-wrap; }
+@keyframes shake { 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+
+code, pre, .bug-line code, .bug-opt code { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }

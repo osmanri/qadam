@@ -11,6 +11,7 @@ export const T = {
     help_t: 'Как это работает\n\n• Нажми «Открыть Qadam» — выбери класс и учись.\n• Прогресс, звёзды и значки сохраняются в твоём Telegram-аккаунте.\n• Пикс подскажет, если застрял: открой любой урок и спроси его там.\n\nКоманды: /start · /kodik · /help',
     kodik_t: '<b>Пикс живёт в приложении</b>\nОткрой любой урок и нажми на Пикса: он подскажет по информатике, Python или Scratch, но готовый ответ на задание не скажет.',
     lang_t: 'Выбери язык бота и приложения', lang_done: 'Язык: русский',
+    challenge: '<b>Вызов от друга!</b>\n\nСыграй в Блиц с теми же вопросами и попробуй набрать больше очков.', accept: 'Принять вызов',
   },
   kk: {
     open: 'Qadam ашу', kodik: 'Пикстен сұрау', help: 'Көмек', lang: 'Тіл', back: 'Артқа', lessons: 'Сабақтарға',
@@ -18,6 +19,7 @@ export const T = {
     help_t: 'Қалай жұмыс істейді\n\n• «Qadam ашу» түймесін бас, сыныбыңды таңда да оқы.\n• Прогресс, жұлдыздар мен белгілер Telegram аккаунтыңда сақталады.\n• Қиналсаң, Пикс көмектеседі: кез келген сабақты аш та, одан сұра.\n\nПәрмендер: /start · /kodik · /help',
     kodik_t: '<b>Пикс қосымшада тұрады</b>\nКез келген сабақты аш та, Пиксті бас: ол информатика, Python немесе Scratch туралы кеңес береді, бірақ дайын жауапты айтпайды.',
     lang_t: 'Бот пен қосымша тілін таңда', lang_done: 'Тіл: қазақша',
+    challenge: '<b>Достан сынақ!</b>\n\nБлицті дәл сол сұрақтармен ойнап, көбірек ұпай жинап көр.', accept: 'Сынақты қабылдау',
   },
 };
 export const LANG_FIRST = '<b>Qadam</b>\n\nТілді таңдаңыз · Выберите язык';
@@ -47,6 +49,7 @@ const appUrl = (lang) => `${APP}/?lang=${lang}`;
 const openBtn = (lang, text) => ({ text: text || T[lang].open, web_app: { url: appUrl(lang) } });
 const btn = (lang, key, data) => ({ text: T[lang][key], callback_data: data });
 
+export const challengeKb = (l, code) => ({ inline_keyboard: [[{ text: T[l].accept, web_app: { url: `${APP}/?lang=${l}&c=${code}` } }], [btn(l, 'back', 'home')]] });
 export const mainKb  = (l) => ({ inline_keyboard: [[openBtn(l)], [btn(l, 'kodik', 'kodik'), btn(l, 'help', 'help')], [btn(l, 'lang', 'lang')]] });
 export const kodikKb = (l) => ({ inline_keyboard: [[openBtn(l, T[l].lessons)], [btn(l, 'back', 'home')]] });
 export const backKb  = (l) => ({ inline_keyboard: [[openBtn(l)], [btn(l, 'back', 'home')]] });
