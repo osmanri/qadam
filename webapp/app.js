@@ -738,7 +738,7 @@ function openKodik(lid, qi) {
   renderChat(); setTimeout(() => ti.focus(), 250);
 }
 
-const brandbar = () => `<div class="brandbar"><span class="brand"><svg class="brand-logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="132" fill="#6a4cff"/><path d="M118 378 H206 V304 H294 V230 H382 V150" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/><circle cx="382" cy="112" r="28" fill="#c7f464"/></svg><span class="brand-name">Qadam</span></span>
+const brandbar = () => `<div class="brandbar"><span class="brand"><svg class="brand-logo" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="qgrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b6bff"/><stop offset="1" stop-color="#4b2fe6"/></linearGradient></defs><rect width="512" height="512" rx="132" fill="url(#qgrad)"/><g transform="translate(5 36)"><circle cx="224" cy="224" r="112" fill="none" stroke="#fff" stroke-width="54"/><path d="M262 262 H330 V330 H396" fill="none" stroke="#5a3df0" stroke-width="68" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 262 H330 V330 H396" fill="none" stroke="#c7f464" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></g></svg><span class="brand-name">Qadam</span></span>
   <button class="lang-toggle ${LANG}" data-act="lang" role="switch" aria-checked="${LANG === "kk"}" aria-label="Язык / Тіл"><i class="lt-knob"></i><span class="lt-kk">ҚАЗ</span><span class="lt-ru">РУС</span></button>
   <button class="theme-toggle" data-act="theme" aria-label="Сменить тему" aria-pressed="${isLight()}">${ico(isLight() ? "sun" : "moon", 30)}</button></div>`;
 
