@@ -67,7 +67,17 @@ async function roomView(code, now) {
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  if (req.method === "GET") return res.json({ ok: true, botToken: !!process.env.BOT_TOKEN, redis: !!(URL_() && TOKEN_()) });
+  if (req.method === "GET") {
+    const out = { ok: true, botToken: !!process.env.BOT_TOKEN, redis: !!(URL_() && TOKEN_()) };
+    if (req.query && req.query.check !== undefined && process.env.BOT_TOKEN) {   // /api/social?check — какому боту принадлежит токен и подключён ли он
+      const tg = m => fetch(`https://api.telegram.org/bot${process.env.BOT_TOKEN}/${m}`).then(r => r.json()).catch(() => ({}));
+      const [me, wh] = await Promise.all([tg("getMe"), tg("getWebhookInfo")]);
+      out.bot = me.ok ? "@" + me.result.username : "токен не подходит";
+      if (wh.ok) out.webhook = { set: !!wh.result.url, pending: wh.result.pending_update_count, lastError: String(wh.result.last_error_message || "").slice(0, 120) };
+    }
+    if (out.redis && req.query && req.query.check !== undefined) { try { await rd("SET", "ping", "1", "EX", 30); out.redisWrite = (await rd("GET", "ping")) === "1"; } catch (e) { out.redisWrite = false; out.redisError = String(e.message).slice(0, 80); } }
+    return res.json(out);
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
   if (!process.env.BOT_TOKEN) return res.status(500).json({ error: "BOT_TOKEN не задан" });
   if (!URL_() || !TOKEN_()) return res.status(503).json({ error: "redis", message: "Не подключено хранилище (Upstash Redis)" });
