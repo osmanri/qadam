@@ -12,6 +12,8 @@ export const T = {
     kodik_t: '<b>Пикс живёт в приложении</b>\nОткрой любой урок и нажми на Пикса: он подскажет по информатике, Python или Scratch, но готовый ответ на задание не скажет.',
     lang_t: 'Выбери язык бота и приложения', lang_done: 'Язык: русский',
     challenge: '<b>Вызов от друга!</b>\n\nСыграй в Блиц с теми же вопросами и попробуй набрать больше очков.', accept: 'Принять вызов',
+    duel_t: '<b>Дуэль в Qadam!</b>\n\nДруг ждёт тебя. Нажми кнопку: игра начнётся сразу, как только ты зайдёшь.', duel_go: 'Войти в дуэль',
+    friend_t: '<b>Приглашение в друзья</b>\n\nОткрой Qadam, и вы с другом появитесь в списках друг у друга: будете видеть уровень и звать друг друга на дуэли.', friend_go: 'Подружиться',
   },
   kk: {
     open: 'Qadam ашу', kodik: 'Пикстен сұрау', help: 'Көмек', lang: 'Тіл', back: 'Артқа', lessons: 'Сабақтарға',
@@ -20,6 +22,8 @@ export const T = {
     kodik_t: '<b>Пикс қосымшада тұрады</b>\nКез келген сабақты аш та, Пиксті бас: ол информатика, Python немесе Scratch туралы кеңес береді, бірақ дайын жауапты айтпайды.',
     lang_t: 'Бот пен қосымша тілін таңда', lang_done: 'Тіл: қазақша',
     challenge: '<b>Достан сынақ!</b>\n\nБлицті дәл сол сұрақтармен ойнап, көбірек ұпай жинап көр.', accept: 'Сынақты қабылдау',
+    duel_t: '<b>Qadam-да дуэль!</b>\n\nДосың сені күтіп тұр. Түймені бас: кіргенде ойын бірден басталады.', duel_go: 'Дуэльге кіру',
+    friend_t: '<b>Достыққа шақыру</b>\n\nQadam-ды ашсаң, екеуің бір-біріңнің тізімдеріңде боласыңдар: деңгейлерді көріп, бір-біріңді дуэльге шақыра аласыңдар.', friend_go: 'Дос болу',
   },
 };
 export const LANG_FIRST = '<b>Qadam</b>\n\nТілді таңдаңыз · Выберите язык';
@@ -50,6 +54,7 @@ const openBtn = (lang, text) => ({ text: text || T[lang].open, web_app: { url: a
 const btn = (lang, key, data) => ({ text: T[lang][key], callback_data: data });
 
 export const challengeKb = (l, code) => ({ inline_keyboard: [[{ text: T[l].accept, web_app: { url: `${APP}/?lang=${l}&c=${code}` } }], [btn(l, 'back', 'home')]] });
+export const linkKb = (l, key, q) => ({ inline_keyboard: [[{ text: T[l][key], web_app: { url: `${APP}/?lang=${l}&${q}` } }], [btn(l, 'back', 'home')]] });
 export const mainKb  = (l) => ({ inline_keyboard: [[openBtn(l)], [btn(l, 'kodik', 'kodik'), btn(l, 'help', 'help')], [btn(l, 'lang', 'lang')]] });
 export const kodikKb = (l) => ({ inline_keyboard: [[openBtn(l, T[l].lessons)], [btn(l, 'back', 'home')]] });
 export const backKb  = (l) => ({ inline_keyboard: [[openBtn(l)], [btn(l, 'back', 'home')]] });

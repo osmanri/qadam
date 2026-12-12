@@ -24,3 +24,18 @@ Telegram Mini App + бот на Telegram Serverless. Русский и каза�
 4. BotFather: создайте бота, включите Serverless и вставьте файлы из `tgcloud/` (schema.js не нужен).
 
 Иконки: Streamline Plump (CC BY 4.0).
+
+
+## Друзья и живые дуэли
+
+Работают внутри Telegram и требуют хранилище Upstash Redis:
+
+1. Vercel → проект → **Storage** → **Create Database** → **Upstash for Redis** (бесплатный план) → подключить к проекту.
+   Vercel сам добавит переменные `KV_REST_API_URL` и `KV_REST_API_TOKEN`.
+2. Убедись, что в проекте есть `BOT_TOKEN`, затем сделай **Redeploy**.
+3. Проверка: открой `https://ваш-сайт/api/social`, должно быть `"botToken":true,"redis":true`.
+4. Вставь в BotFather → Serverless новые `lib/ui` и `handlers/message` (ссылки `?start=d-КОД` и `?start=f-ID`).
+
+Как это устроено: `api/social.js` хранит профили, друзей и комнаты дуэлей; приложение раз в 25 секунд
+сообщает серверу «я в сети» и свои звёзды; комната дуэли опрашивается раз в 0,8 с, старт у обоих игроков
+считается по серверному времени. Приглашение другу уходит сообщением от бота с кнопкой Mini App.

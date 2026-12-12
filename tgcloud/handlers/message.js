@@ -1,5 +1,5 @@
 import { api, tasks } from 'sdk';
-import { T, ADMIN_IDS, LANG_FIRST, getLang, saveUser, guard, show, challengeKb, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
+import { T, ADMIN_IDS, LANG_FIRST, getLang, saveUser, guard, show, challengeKb, linkKb, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
 
 export default async function (message) {
   if (!message.from || !message.chat || message.chat.type !== 'private' || !message.text) return;
@@ -33,6 +33,15 @@ async function run(message) {
     const cl = (await getLang(uid)) || (message.from.language_code === 'kk' ? 'kk' : 'ru');
     await saveUser(uid, name, null);
     await show(chatId, cl, T[cl].challenge, challengeKb(cl, args), [message.message_id]);
+    return;
+  }
+  const dm = cmd === '/start' && /^d-([A-Z2-9]{6})$/.exec(args);     // друг зовёт на живую дуэль
+  const fm = cmd === '/start' && /^f-(\d{3,15})$/.exec(args);        // ссылка «подружиться»
+  if (dm || fm) {
+    const cl = (await getLang(uid)) || (message.from.language_code === 'kk' ? 'kk' : 'ru');
+    await saveUser(uid, name, null);
+    if (dm) await show(chatId, cl, T[cl].duel_t, linkKb(cl, 'duel_go', `r=${dm[1]}`), [message.message_id]);
+    else await show(chatId, cl, T[cl].friend_t, linkKb(cl, 'friend_go', `f=${fm[1]}`), [message.message_id]);
     return;
   }
   if (cmd === '/start') await saveUser(uid, name, null);

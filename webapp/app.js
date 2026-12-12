@@ -792,6 +792,7 @@ SCREENS.home = () => {
     <div class="grow"><b>Вызов от друга!</b><div><small class="muted">Побей его результат:</small> <b class="ch-num">${CH.score}</b></div></div></div>
     <button class="btn shine" style="margin-top:12px" data-act="duelAccept">Принять вызов</button></section>` : "";
   return `${brandbar()}
+  <div id="inv-slot">${invHtml()}</div>
   ${chBanner}
   <section class="hero">
     ${heroBg()}
@@ -831,6 +832,8 @@ SCREENS.home = () => {
     <button class="panel game-tile" data-go="bugs"><span class="tile-ico">${picon("target-3", 40, "orange")}</span>
       <b>Охота на баги</b><small class="muted">${(S.bugs || []).length} из ${bugList().length}</small></button>
   </div>
+  <button class="panel game-tile wide" data-go="friends"><span class="tile-ico">${picon("user-multiple-accounts", 40, "blue")}</span>
+    <span class="grow"><b>Друзья</b><small class="muted">дуэли и уровни друзей</small></span>${SOC.friends.some(f => f.online) ? `<span class="fr-badge"><i></i><span>в сети</span> <b>${SOC.friends.filter(f => f.online).length}</b></span>` : ""}</button>
 
   <div class="section"><h3>Разделы</h3></div>
   <div class="grid2 static-grid">
@@ -975,6 +978,7 @@ function blTick() {
 async function blFinish() {
   if (!BL || BL.phase !== "play") return;
   BL.phase = "over"; BL.record = BL.score > BL.prev && BL.score > 0;
+  if (BL.live) BL.live.waitUntil = Date.now() + 15000;
   try { const r = await api.blitz({ score: BL.score }); S = r.state || S; } catch (e) {}
   if (stack.at(-1).name === "blitz") render(false);
 }
@@ -992,12 +996,15 @@ function blCountdown() {
   };
   cdTimer = setTimeout(step, 900);
 }
-function startDuel(tid, seed, target) {
-  const t = C.tracks.find(x => x.id === tid) || myTrack();
+function duelPool(t, seed) {
   const gather = strict => t.lessons.flatMap(l => LESSON[l.id].quiz.map((q, i) => [l.id, i, q])
     .filter(([, , q]) => !q.input && q.options && q.options.length >= 2 && (!strict || !q.code)).map(([id, i]) => [id, i]));
   let pool = gather(true); if (pool.length < 12) pool = gather(false);
-  shuf(pool, mul32(seed));
+  return shuf(pool, mul32(seed));
+}
+function startDuel(tid, seed, target) {
+  const t = C.tracks.find(x => x.id === tid) || myTrack();
+  const pool = duelPool(t, seed);
   BL = { phase: "lobby", pool, pos: 0, score: 0, right: 0, wrong: 0, combo: 0, lock: false, prev: S.blitz || 0, end: 0,
          duel: { tid: t.id, seed, target } };
   blPerm(); haptic(); stack.at(-1).name === "blitz" ? render(false) : go("blitz");
@@ -1011,6 +1018,7 @@ SCREENS.blitz = () => {
     after(() => { timers.forEach(clearInterval); timers = []; every(blTick, 200); });
     const left = Math.max(0, Math.ceil((BL.end - Date.now()) / 1000));
     return `${topbar("Блиц", BL.duel ? "Дуэль с другом" : "", "✕")}
+      ${BL.live ? `<div class="bl-vs"><span class="nm">${esc((liveOpp() || { name: "Друг" }).name)}</span><b id="bl-opp">${(liveOpp() || { score: 0 }).score}</b></div>` : ""}
       <div class="bl-hud">
         <div class="bl-time"><span id="bl-time">${left}</span><small>сек</small></div>
         <div class="bl-bar"><i id="bl-bar" style="width:${Math.min(100, (BL.end - Date.now()) / (BL_SEC * 10))}%"></i></div>
@@ -1019,6 +1027,14 @@ SCREENS.blitz = () => {
       </div>
       <div id="bl-body">${blPlayHtml()}</div>`;
   }
+  if (BL.phase === "wait") return liveWaitHtml();
+  if (BL.phase === "count" && BL.live) {
+    const o = liveOpp() || { name: "Друг" };
+    return `<div class="cd-wrap"><div class="cd-versus"><span class="nm">${esc(S.user.name.split(" ")[0])}</span><i>VS</i><span class="nm">${esc(o.name)}</span></div>
+      <div class="cd-ring"><span id="cd-num" class="cd-num go">VS</span></div>
+      <div class="cd-label muted" id="cd-sub"><span>Друг зашёл!</span></div></div>`;
+  }
+  if (BL.phase === "over" && BL.live) return liveOverHtml();
   if (BL.phase === "count") {
     return `<div class="cd-wrap"><div class="cd-label">${BL.duel ? (BL.duel.target == null ? "Дуэль с другом" : "Дуэль начинается") : "Блиц"}</div>
       <div class="cd-ring"><span id="cd-num" class="cd-num">${BL.n || "Go!"}</span></div>
@@ -1071,6 +1087,276 @@ SCREENS.blitz = () => {
       <button class="btn ghost" style="margin-top:8px" data-act="blitzDuel">Дуэль с другом</button>
       <p class="muted" style="font-size:12.5px;margin-top:10px">Друг получит те же вопросы в том же порядке.</p>
     </div>`;
+};
+
+/* ── Друзья и живая дуэль (нужен сервер /api/social) ── */
+const SOC = { ok: null, off: 0, friends: [], invites: [], err: "" };
+let PEND = { f: "", r: "" };          // ссылка-приглашение, с которой открыли приложение
+const $id = id => document.getElementById(id);
+const socId = () => String((tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id) || "");
+async function soc(op, body) {
+  if (!(tg && tg.initData)) throw new Error("no-tg");
+  const r = await fetch(API_BASE + "/api/social", { method: "POST", headers: { "X-Init-Data": tg.initData, "Content-Type": "application/json" }, body: JSON.stringify({ op, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || "http " + r.status); e.status = r.status; throw e; }
+  if (j.now) SOC.off = j.now - Date.now();
+  return j;
+}
+const rankLabel = i => ((C.ranks[Math.min(i | 0, C.ranks.length - 1)] || C.ranks[0]).name || "").replace(/^\S+\s/, "");
+function myProfile() {
+  const u = S.user, t = myTrack(), st = u.stars || 0;
+  const idx = C.ranks.reduce((a, r, i) => st >= r.need ? i : a, 0);
+  return { lang: LANG, grade: u.grade || 0, track: t.title, stars: st, rankIdx: idx, rank: rankLabel(idx), streak: u.streak || 0,
+    lessons: passedCount(t), total: t.lessons.length, blitz: S.blitz || 0, bugs: (S.bugs || []).length, ach: (S.achievements || []).length, pix: pixLevel() };
+}
+async function socSync() {
+  if (!(tg && tg.initData) || !S || !S.user.grade || document.hidden) return;
+  try { const j = await soc("sync", { profile: myProfile() }); SOC.ok = true; SOC.err = ""; SOC.invites = j.invites || []; invSlot(); }
+  catch (e) { SOC.ok = false; SOC.err = e.message; }
+}
+let socTimer = 0;
+async function socBoot() {
+  if (!(tg && tg.initData)) return;
+  await socSync();
+  if (!socTimer) socTimer = setInterval(socSync, 25000);
+  const p = PEND; PEND = { f: "", r: "" };
+  if (SOC.ok && p.f) await friendFromLink(p.f);
+  if (SOC.ok && p.r) await liveJoin(p.r);
+  else if (SOC.ok) socFriends().catch(() => {});
+}
+async function socFriends() { const j = await soc("friends"); SOC.friends = j.friends || []; return SOC.friends; }
+const isFriend = id => SOC.friends.some(f => f.id === String(id));
+
+/* ссылки */
+const botName = () => (window.KK_CONFIG || {}).bot || "";
+const friendLink = () => botName() ? `https://t.me/${botName()}?start=f-${socId()}` : `${location.origin}/?f=${socId()}`;
+const liveLink = code => botName() ? `https://t.me/${botName()}?start=d-${code}` : `${location.origin}/?r=${code}`;
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); }
+  catch (e) { const t = document.createElement("textarea"); t.value = s; t.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); } catch (e2) {} t.remove(); }
+  haptic("ok"); toast("Ссылка скопирована");
+}
+
+/* приглашение на дуэль на главной */
+const invHtml = () => (SOC.invites || []).slice(-1).map(i => `<section class="panel challenge spot"><div class="row"><span class="tile-ico">${picon("flash-1", 40, "gold")}</span>
+  <div class="grow"><b class="nm">${esc(i.name)}</b> <span>зовёт на дуэль</span><div><small class="muted">Игра начнётся сразу, как ты зайдёшь</small></div></div></div>
+  <button class="btn shine" style="margin-top:12px" data-act="liveAccept" data-code="${esc(i.code)}">Принять вызов</button></section>`).join("");
+function invSlot() { const el = $id("inv-slot"); if (el) el.innerHTML = invHtml(); }
+
+/* ── Друзья ── */
+const agoText = ts => {
+  const m = Math.max(1, Math.round((Date.now() + SOC.off - ts) / 60000));
+  return m < 60 ? `был(а) ${m} мин назад` : m < 1440 ? `был(а) ${Math.round(m / 60)} ч назад` : `был(а) ${Math.round(m / 1440)} дн назад`;
+};
+function friendRow(p, actions) {
+  const ini = esc((p.name || "?").trim().slice(0, 1).toUpperCase());
+  return `<div class="fr-row"><button class="fr-main" data-act="friendOpen" data-id="${esc(p.id)}">
+    <span class="fr-ava${p.online ? " on" : ""}">${ini}<i></i></span>
+    <span class="fr-info"><b class="nm">${esc(p.name)}</b>
+      <small class="muted">${esc(rankLabel(p.rankIdx))} · ${gradeText(p.grade)}</small>
+      <small class="fr-stat"><b>${p.stars}</b> <span>звёзд</span> · ${FLAME(14)} <b>${p.streak}</b></small></span></button>
+    <span class="fr-side">${p.online ? `<small class="fr-on">в сети</small>` : `<small class="muted">${agoText(p.ts)}</small>`}${actions || ""}</span></div>`;
+}
+const friendsHtml = () => SOC.friends.length
+  ? SOC.friends.map(p => friendRow(p, `<button class="btn mini" data-act="liveFriend" data-id="${esc(p.id)}">На дуэль</button>`)).join("")
+  : `<div class="panel center fr-empty"><div class="res-ico">${picon("user-multiple-accounts", 64, "blue")}</div><h3 style="margin:10px 0 4px">Пока нет друзей</h3>
+     <p class="muted" style="margin:0">Отправь ссылку: когда друг её откроет, вы появитесь в списках друг у друга.</p></div>`;
+async function friendsRefresh() {
+  try { await socSync(); await socFriends(); } catch (e) {}
+  const el = $id("fr-list"); if (el && stack.at(-1).name === "friends") el.innerHTML = friendsHtml();
+}
+SCREENS.friends = () => {
+  setAccent();
+  if (!(tg && tg.initData)) return `${topbar("Друзья")}<div class="panel center"><div class="res-ico">${picon("user-multiple-accounts", 64, "blue")}</div>
+    <h3 style="margin:10px 0 4px">Друзья живут в Telegram</h3><p class="muted" style="margin:0">Открой Qadam через бота в Telegram, и здесь появятся друзья и дуэли.</p></div>`;
+  if (SOC.ok === false) return `${topbar("Друзья")}<div class="panel center"><div class="res-ico">${picon("user-multiple-accounts", 64, "blue")}</div>
+    <h3 style="margin:10px 0 4px">Сервер друзей недоступен</h3><p class="muted" style="margin:0">Попробуй чуть позже: приложение само переподключится.</p>
+    <button class="btn ghost" style="margin-top:12px" data-act="friendsRetry">Повторить</button></div>`;
+  after(() => { friendsRefresh(); every(friendsRefresh, 10000); });
+  return `${topbar("Друзья", "дуэли и уровни")}
+    <div class="panel"><div class="row"><span class="tile-ico">${picon("link-chain", 40, "green")}</span>
+      <div class="grow"><b>Пригласить друга</b><div><small class="muted">Друг откроет ссылку, и вы станете друзьями</small></div></div></div>
+      <div class="fr-actions"><button class="btn shine" data-act="friendShare">Поделиться</button><button class="btn ghost" data-act="friendCopy">Копировать ссылку</button></div></div>
+    <div class="section"><h3>Мои друзья</h3></div>
+    <div id="fr-list">${SOC.friends.length ? friendsHtml() : `<div class="skeleton" style="height:84px;border-radius:20px"></div>`}</div>`;
+};
+SCREENS.friend = ({ id }) => {
+  setAccent();
+  const p = SOC.friends.find(f => f.id === id);
+  if (!p) return `${topbar("Друзья")}<div class="panel center"><p class="muted">Друг не найден.</p></div>`;
+  const ini = esc((p.name || "?").trim().slice(0, 1).toUpperCase());
+  return `${topbar("Профиль друга")}
+    <div class="panel center fr-hero"><span class="fr-ava big${p.online ? " on" : ""}">${ini}<i></i></span>
+      <h2 style="margin:12px 0 2px"><span class="nm">${esc(p.name)}</span></h2>
+      ${p.username ? `<small class="muted nm">@${esc(p.username)}</small>` : ""}
+      <div style="margin-top:6px">${p.online ? `<small class="fr-on">в сети</small>` : `<small class="muted">${agoText(p.ts)}</small>`}</div>
+      <div class="chip" style="margin-top:12px">${esc(rankLabel(p.rankIdx))} · ${gradeText(p.grade)}</div></div>
+    <div class="grid2" style="margin-top:14px">
+      ${skew(counter(p.stars), "звёзд собрано")}
+      ${skew(`${FLAME(30)}${counter(p.streak)}`, "дней подряд")}
+      ${skew(`${p.lessons} из ${p.total}`, "уроков пройдено")}
+      ${skew(counter(p.blitz), "рекорд в блице")}
+      ${skew(counter(p.bugs), "багов найдено")}
+      ${skew(counter(p.ach), "значков")}
+    </div>
+    <button class="btn shine" style="margin-top:16px" data-act="liveFriend" data-id="${esc(p.id)}">Вызвать на дуэль</button>
+    <button class="btn ghost" style="margin-top:8px" data-act="friendRemove" data-id="${esc(p.id)}">Удалить из друзей</button>`;
+};
+async function friendFromLink(id) {
+  if (!id || id === socId()) return;
+  try {
+    const j = await soc("friend_add", { id });
+    if (j.ok) { await socFriends().catch(() => {}); haptic("ok"); toast(`<span>Друг добавлен:</span> <b class="nm">${esc(j.friend.name)}</b>`, 2800); go("friends"); }
+    else toast(j.error === "unknown" ? "Этот друг ещё не заходил в Qadam" : j.error === "limit" ? "В списке друзей нет места" : "Не получилось добавить друга");
+  } catch (e) { toast("Нет связи с сервером друзей"); }
+}
+
+/* ── Живая дуэль ── */
+let liveT = 0, cdI = 0;
+const liveOpp = () => { const L = BL && BL.live; if (!L || !L.room) return null; return L.role === "host" ? L.room.guest : L.room.host; };
+function liveStart(room, role) {
+  const t = C.tracks.find(x => x.id === room.tid) || myTrack();
+  BL = { phase: room.guest ? "count" : "wait", pool: duelPool(t, room.seed), pos: 0, score: 0, right: 0, wrong: 0, combo: 0, lock: false, prev: S.blitz || 0, end: 0,
+         duel: { tid: t.id, seed: room.seed, target: null }, live: { code: room.code, role, room, n: -9, finished: false, doneSent: false, fails: 0, invited: [] } };
+  blPerm(); haptic();
+  stack.at(-1).name === "blitz" ? render(false) : go("blitz");
+  liveLoop(); if (BL.phase === "count") liveCd();
+  socFriends().then(lobbyList).catch(() => {});
+}
+async function liveCreate(inviteId) {
+  const t = myTrack(), seed = 100000 + Math.floor(Math.random() * 900000);
+  let j;
+  try { j = await soc("room_create", { tid: t.id, seed }); }
+  catch (e) { toast("Сервер дуэлей недоступен"); SOC.ok = false; return startDuel(t.id, seed, null); }
+  liveStart(j.room, "host");
+  if (inviteId) liveInvite(inviteId);
+}
+async function liveJoin(code) {
+  try {
+    const j = await soc("room_join", { code });
+    if (!j.ok) { toast(j.error === "full" ? "В этой дуэли уже есть соперник" : "Дуэль не найдена или уже закончилась"); return; }
+    SOC.invites = SOC.invites.filter(i => i.code !== code); invSlot();
+    liveStart(j.room, j.role);
+  } catch (e) { toast("Нет связи с сервером дуэлей"); }
+}
+async function liveInvite(id) {
+  const L = BL && BL.live; if (!L) return;
+  try {
+    const j = await soc("invite", { to: id, code: L.code });
+    if (j.sent) { L.invited.push(String(id)); lobbyList(); haptic("ok"); toast("Приглашение отправлено в Telegram"); }
+    else toast(j.blocked ? "Друг ещё не запускал бота: отправь ему ссылку" : "Не получилось отправить приглашение");
+  } catch (e) { toast("Нет связи с сервером"); }
+}
+function liveLoop() {
+  clearInterval(liveT);
+  const L = BL.live; let busy = false;
+  liveT = setInterval(async () => {
+    if (!BL || BL.live !== L || stack.at(-1).name !== "blitz") {
+      clearInterval(liveT);
+      if (L.role === "host" && !L.room.guest) soc("room_cancel", { code: L.code }).catch(() => {});
+      return;
+    }
+    if (L.finished && L.doneSent) return clearInterval(liveT);
+    if (BL.phase === "over" && !L.finished && Date.now() > L.waitUntil) { L.finished = true; render(false); }
+    if (busy) return; busy = true;
+    try {
+      const sending = BL.phase === "play" || BL.phase === "over";
+      const j = sending ? await soc("room_score", { code: L.code, score: BL.score, done: BL.phase === "over" }) : await soc("room_get", { code: L.code });
+      L.fails = 0;
+      if (!j.ok) { if (j.error === "gone") liveGone(); return; }
+      if (BL.phase === "over") L.doneSent = true;
+      L.room = j.room; liveUpdate();
+    } catch (e) { if (++L.fails > 12) liveGone(); }
+    finally { busy = false; }
+  }, 800);
+}
+function liveGone() {
+  clearInterval(liveT); clearInterval(cdI);
+  if (BL && BL.live && BL.phase === "over") { BL.live.finished = true; BL.live.doneSent = true; return render(false); }
+  toast("Дуэль закончилась или комната закрыта");
+  if (stack.at(-1).name === "blitz") { stack.length = 0; go("home"); }
+}
+function liveUpdate() {
+  const L = BL.live, o = liveOpp();
+  if (BL.phase === "wait" && L.room.guest) { BL.phase = "count"; haptic("ok"); render(false); liveCd(); return; }
+  const el = $id("bl-opp"); if (el && o) el.textContent = o.score;
+  if (BL.phase === "over" && !L.finished && o && o.done) { L.finished = true; haptic("ok"); render(false); }
+}
+function liveCd() {
+  clearInterval(cdI);
+  const L = BL.live;
+  cdI = setInterval(() => {
+    if (!BL || BL.live !== L || BL.phase !== "count" || stack.at(-1).name !== "blitz") return clearInterval(cdI);
+    const rem = L.room.startAt - (Date.now() + SOC.off);
+    const n = rem > 3000 ? 0 : rem > 2000 ? 3 : rem > 1000 ? 2 : rem > 0 ? 1 : -1;
+    if (n === -1) {
+      clearInterval(cdI); BL.phase = "play"; BL.end = (L.room.startAt - SOC.off) + BL_SEC * 1000; haptic("ok"); render(false); return;
+    }
+    if (n === L.n) return;
+    L.n = n; haptic(n ? "light" : "ok");
+    const el = $id("cd-num"), sub = $id("cd-sub");
+    if (el) { el.textContent = n || "VS"; el.classList.toggle("go", !n); el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+    if (sub) sub.innerHTML = n ? "<span>Приготовься!</span>" : "<span>Друг зашёл!</span>";
+  }, 100);
+}
+function lobbyList() {
+  const el = $id("lv-friends"); if (!el || !BL || !BL.live) return;
+  const inv = BL.live.invited;
+  el.innerHTML = SOC.friends.length ? SOC.friends.map(p => {
+    const sent = inv.includes(p.id);
+    return friendRow(p, `<button class="btn mini${sent ? " ghost" : ""}" data-act="liveInvite" data-id="${esc(p.id)}" ${sent ? "disabled" : ""}>${sent ? "Отправлено" : "Позвать"}</button>`);
+  }).join("") : `<p class="muted center" style="margin:6px 0 0">Друзей пока нет: отправь ссылку, и друг зайдёт сам.</p>`;
+}
+function liveWaitHtml() {
+  after(lobbyList);
+  return `${topbar("Дуэль", "ждём друга", "✕")}
+    <div class="panel center wait-card">
+      <div class="radar"><i></i><i></i><i></i><span>${picon("flash-1", 44, "gold")}</span></div>
+      <h1 style="margin:14px 0 6px">Ждём друга…</h1>
+      <p class="muted" style="margin:0">Игра начнётся, как только друг зайдёт. Без него дуэль не стартует.</p>
+      <div class="fr-actions" style="margin-top:16px"><button class="btn shine" data-act="liveShare">Поделиться</button><button class="btn ghost" data-act="liveCopy">Копировать ссылку</button></div>
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Ссылку можно отправить в любом приложении.</p></div>
+    <div class="section"><h3>Позвать из друзей</h3></div>
+    <div id="lv-friends">${SOC.friends.length ? "" : `<div class="skeleton" style="height:76px;border-radius:20px"></div>`}</div>`;
+}
+function liveOverHtml() {
+  const L = BL.live, o = liveOpp() || { id: "", name: "Друг", score: 0 };
+  if (!L.finished) return `<div class="center" style="margin-top:34px"><div class="res-ico">${picon("flash-1", 72, "gold")}</div>
+    <h1 style="margin:14px 0 4px;font-size:28px">${rise("Время вышло!")}</h1><p class="muted">Ждём, пока друг закончит…</p></div>
+    <div class="grid2">${skew(counter(BL.score), "ты")}${skew(`<span id="ov-opp">${o.score}</span>`, esc(o.name))}</div>`;
+  const win = BL.score > o.score, draw = BL.score === o.score;
+  const head = win ? "Ты победил(а)!" : draw ? "Ничья!" : "Друг впереди!";
+  after(() => { haptic(win ? "ok" : "light"); });
+  return `<div class="center" style="margin-top:26px"><div class="res-ico">${picon("flash-1", 72, win ? "gold" : "brand")}</div>
+    <h1 style="margin:14px 0 4px;font-size:28px">${rise(head)}</h1></div>
+    <div class="grid2" style="margin-top:14px">${skew(counter(BL.score), "ты")}${skew(counter(o.score), esc(o.name))}</div>
+    <div style="margin-top:18px">
+      <button class="btn shine" data-act="liveRematch">Реванш</button>
+      ${o.id && !isFriend(o.id) ? `<button class="btn ghost" style="margin-top:8px" data-act="liveAddFriend" data-id="${esc(o.id)}">Добавить в друзья</button>` : ""}
+      <button class="btn ghost" style="margin-top:8px" data-act="home">В главное меню</button></div>`;
+}
+const liveShareText = () => LANG === "kk" ? "Qadam-да дуэльге кел! Кіргенде ойын бірден басталады." : "Заходи на дуэль в Qadam! Игра начнётся сразу, как ты зайдёшь.";
+
+const SOCIAL_ACTIONS = {
+  friendOpen(el) { haptic(); go("friend", { id: el.dataset.id }); },
+  friendShare() { haptic(); shareText(LANG === "kk" ? "Qadam-да дос болайық: информатика үйреніп, дуэльде ойнаймыз!" : "Давай дружить в Qadam: учим информатику и играем в дуэли!", friendLink()); },
+  friendCopy() { copyText(friendLink()); },
+  friendsRetry() { SOC.ok = null; socSync().then(() => render(false)); },
+  friendRemove(el) {
+    if (el.dataset.sure !== "1") { el.dataset.sure = "1"; el.textContent = "Точно удалить?"; haptic("warning"); return; }
+    soc("friend_remove", { id: el.dataset.id }).then(() => { SOC.friends = SOC.friends.filter(f => f.id !== el.dataset.id); back(); toast("Друг удалён"); }).catch(() => toast("Нет связи с сервером"));
+  },
+  liveFriend(el) { haptic(); liveCreate(el.dataset.id); },
+  liveInvite(el) { liveInvite(el.dataset.id); },
+  liveShare() { haptic(); shareText(liveShareText(), liveLink(BL.live.code)); },
+  liveCopy() { copyText(liveLink(BL.live.code)); },
+  liveAccept(el) { haptic(); liveJoin(el.dataset.code); },
+  liveRematch() { const o = liveOpp(); haptic(); liveCreate(o && isFriend(o.id) ? o.id : null); },
+  liveAddFriend(el) {
+    soc("friend_add", { id: el.dataset.id }).then(j => {
+      if (j.ok) { SOC.friends.push(j.friend); el.remove(); haptic("ok"); toast("Друг добавлен"); } else toast("Не получилось добавить друга");
+    }).catch(() => toast("Нет связи с сервером"));
+  },
 };
 
 /* ── Охота на баги: найди строку с ошибкой и выбери исправление ── */
@@ -1508,7 +1794,7 @@ const ACTIONS = {
   async grade(el) {
     haptic("medium");
     S = await api.grade(+el.dataset.g);
-    stack.length = 0; go("home");
+    stack.length = 0; go("home"); socBoot();
   },
   kodik(el) { openKodik(el.dataset.lid, el.dataset.qi); },
   vidlang(el) { store.set("kk_vlang", el.dataset.v); go("lesson", { id: el.dataset.id, step: 0 }, true); },
@@ -1604,7 +1890,11 @@ const ACTIONS = {
     if (say) say.textContent = tr(f[LANG === "kk" ? 1 : 0]);
     const svg = el.querySelector("svg"); if (svg) { svg.classList.remove("jump"); void svg.getBoundingClientRect(); svg.classList.add("jump"); }
   },
-  blitzDuel() { startDuel(myTrack().id, 100000 + Math.floor(Math.random() * 900000), null); },
+  blitzDuel() {
+    if (tg && tg.initData && SOC.ok !== false) return liveCreate();
+    startDuel(myTrack().id, 100000 + Math.floor(Math.random() * 900000), null);
+  },
+  ...SOCIAL_ACTIONS,
   duelGo() { if (!BL || BL.phase !== "lobby") return; blCountdown(); },
   blitzOpenDuel() { BL = { phase: "intro" }; render(false); },
   duelAccept() { const c = CH; CH = null; if (c) startDuel(c.tid, c.seed, c.score); },
@@ -1695,10 +1985,15 @@ async function boot() {
   try {
     const u = new URL(location.href), raw = u.searchParams.get("c") || (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param);
     CH = parseChallenge(raw);
-    if (u.searchParams.has("c")) { u.searchParams.delete("c"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
+    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || "";
+    PEND = { f: u.searchParams.get("f") || (/^f-(\d{3,15})$/.exec(sp) || [])[1] || "", r: (u.searchParams.get("r") || (/^d-([A-Z2-9]{6})$/.exec(sp) || [])[1] || "").toUpperCase() };
+    let ch = false;
+    for (const k of ["c", "f", "r"]) if (u.searchParams.has(k)) { u.searchParams.delete(k); ch = true; }
+    if (ch) history.replaceState(null, "", u.pathname + u.search + u.hash);
   } catch (e) {}
   stack.length = 0;
   go(S.user.grade ? "home" : "grade");
+  if (S.user.grade) socBoot();
 }
 boot();
 })();
