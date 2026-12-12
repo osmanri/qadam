@@ -61,8 +61,8 @@ async function roomView(code, now) {
   const room = parse(r); if (!room) return null;
   const guest = parse(g), hs = parse(sh), gs = parse(sg);
   return { code, tid: room.tid, seed: room.seed, created: room.created, startAt: guest ? guest.startAt : 0,
-    host: { id: room.host.id, name: room.host.name, score: hs ? hs.score : 0, done: !!(hs && hs.done) },
-    guest: guest ? { id: guest.id, name: guest.name, score: gs ? gs.score : 0, done: !!(gs && gs.done) } : null, now };
+    host: { id: room.host.id, name: room.host.name, score: hs ? hs.score : 0, done: !!(hs && hs.done), left: !!(hs && hs.left) },
+    guest: guest ? { id: guest.id, name: guest.name, score: gs ? gs.score : 0, done: !!(gs && gs.done), left: !!(gs && gs.left) } : null, now };
 }
 
 module.exports = async (req, res) => {
@@ -125,8 +125,10 @@ module.exports = async (req, res) => {
         if (!CODE_RE.test(code)) return res.json({ ok: false, error: "bad" });
         let room = await roomView(code, now);
         if (!room) return res.json({ ok: false, error: "gone" });
+        const started = !!room.startAt && now >= room.startAt;   // игра уже идёт или закончилась: войти нельзя никому, даже вышедшим
+        if (started) return res.json({ ok: false, error: "started" });
         if (room.host.id === me) return res.json({ ok: true, role: "host", room, now });
-        if (room.guest && room.guest.id === me) return res.json({ ok: true, role: "guest", room, now });
+        if (room.guest) return res.json(room.guest.id === me ? { ok: true, role: "guest", room, now } : { ok: false, error: "full" });
         const p = await profile(me);
         const claim = { id: me, name: p ? p.name : txt(user.first_name, 40), startAt: now + START_DELAY };
         const set = await rd("SET", "rg:" + code, JSON.stringify(claim), "NX", "EX", ROOM_TTL);
@@ -147,6 +149,17 @@ module.exports = async (req, res) => {
         const score = Math.max(old.score, num(b.score, 0, MAX_SCORE));
         await rd("SET", "rs:" + code + ":" + role, JSON.stringify({ score, done: b.done === true }), "EX", ROOM_TTL);
         return res.json({ ok: true, room: await roomView(code, now), now });
+      }
+      case "room_leave": {   // игрок вышел посреди дуэли: соперник узнаёт об этом, победа достаётся ему
+        const code = String(b.code || "").toUpperCase();
+        if (!CODE_RE.test(code)) return res.json({ ok: false, error: "bad" });
+        const room = await roomView(code, now);
+        if (!room) return res.json({ ok: true });
+        const role = room.host.id === me ? "h" : room.guest && room.guest.id === me ? "g" : null;
+        if (!role) return res.json({ ok: false, error: "forbidden" });
+        const old = parse(await rd("GET", "rs:" + code + ":" + role)) || { score: 0 };
+        if (!old.done) await rd("SET", "rs:" + code + ":" + role, JSON.stringify({ score: old.score, done: true, left: true }), "EX", ROOM_TTL);
+        return res.json({ ok: true });
       }
       case "room_cancel": {
         const code = String(b.code || "").toUpperCase();

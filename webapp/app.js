@@ -265,6 +265,31 @@ function go(name, params = {}, replace = false) {
   render(false);
 }
 function back() { if (stack.length > 1) { stack.pop(); render(true); } }
+/* кнопки «✕» и «Назад» в Telegram: посреди блица или дуэли сначала спрашиваем, точно ли выйти */
+function userBack() {
+  const live = BL && BL.live, ph = BL && BL.phase;
+  if (stack.at(-1).name === "blitz" && ["wait", "count", "play"].includes(ph) && (live || ph === "play")) {
+    const [title, text] = live ? (ph === "wait" ? ["Отменить ожидание?", "Дуэль будет отменена, ссылка перестанет работать."] : ["Выйти из дуэли?", "Если выйдешь сейчас, победа достанется другу."])
+      : ["Выйти из блица?", "Результат этой игры не сохранится."];
+    return askExit(title, text, () => { exitLive(); back(); });
+  }
+  back();
+}
+let EXIT_CB = null;
+function askExit(title, text, cb) {
+  closeExit(); EXIT_CB = cb; haptic("warning");
+  const w = document.createElement("div"); w.className = "modal-wrap"; w.id = "xmodal";
+  w.innerHTML = `<div class="modal panel"><h3>${title}</h3><p class="muted">${text}</p>
+    <button class="btn shine" data-act="xStay">Остаться</button><button class="btn ghost danger" style="margin-top:8px" data-act="xLeave">Выйти</button></div>`;
+  document.body.appendChild(w); enhance(w);
+}
+const closeExit = () => { const m = document.getElementById("xmodal"); if (m) m.remove(); };
+function exitLive() {
+  const L = BL && BL.live; if (!L) return;
+  if (L.role === "host" && !L.room.guest) soc("room_cancel", { code: L.code }).catch(() => {});
+  else if (BL.phase !== "over") soc("room_leave", { code: L.code }).catch(() => {});
+  clearInterval(liveT); clearInterval(cdI); BL = null;
+}
 function navTo(name) {
   if (stack.at(-1).name === name) return;
   stack.length = 0; stack.push({ name: "home", params: {} });
@@ -1234,7 +1259,7 @@ async function liveCreate(inviteId) {
 async function liveJoin(code) {
   try {
     const j = await soc("room_join", { code });
-    if (!j.ok) { toast(j.error === "full" ? "В этой дуэли уже есть соперник" : "Дуэль не найдена или уже закончилась"); return; }
+    if (!j.ok) { toast(j.error === "full" ? "В этой дуэли уже есть соперник" : j.error === "started" ? "Эта дуэль уже идёт или закончилась" : "Дуэль не найдена или уже закончилась"); return; }
     SOC.invites = SOC.invites.filter(i => i.code !== code); invSlot();
     liveStart(j.room, j.role);
   } catch (e) { toast("Нет связи с сервером дуэлей"); }
@@ -1271,7 +1296,7 @@ function liveLoop() {
   }, 800);
 }
 function liveGone() {
-  clearInterval(liveT); clearInterval(cdI);
+  clearInterval(liveT); clearInterval(cdI); closeExit();
   if (BL && BL.live && BL.phase === "over") { BL.live.finished = true; BL.live.doneSent = true; return render(false); }
   toast("Дуэль закончилась или комната закрыта");
   if (stack.at(-1).name === "blitz") { stack.length = 0; go("home"); }
@@ -1280,6 +1305,7 @@ function liveUpdate() {
   const L = BL.live, o = liveOpp();
   if (BL.phase === "wait" && L.room.guest) { BL.phase = "count"; haptic("ok"); render(false); liveCd(); return; }
   const el = $id("bl-opp"); if (el && o) el.textContent = o.score;
+  if (o && o.left && !L.oppLeft) { L.oppLeft = true; haptic("warning"); if (BL.phase !== "over") toast("Друг вышел из дуэли", 3000); }
   if (BL.phase === "over" && !L.finished && o && o.done) { L.finished = true; haptic("ok"); render(false); }
 }
 function liveCd() {
@@ -1324,11 +1350,11 @@ function liveOverHtml() {
   if (!L.finished) return `<div class="center" style="margin-top:34px"><div class="res-ico">${picon("flash-1", 72, "gold")}</div>
     <h1 style="margin:14px 0 4px;font-size:28px">${rise("Время вышло!")}</h1><p class="muted">Ждём, пока друг закончит…</p></div>
     <div class="grid2">${skew(counter(BL.score), "ты")}${skew(`<span id="ov-opp">${o.score}</span>`, esc(o.name))}</div>`;
-  const win = BL.score > o.score, draw = BL.score === o.score;
+  const win = !!o.left || BL.score > o.score, draw = !o.left && BL.score === o.score;
   const head = win ? "Ты победил(а)!" : draw ? "Ничья!" : "Друг впереди!";
   after(() => { haptic(win ? "ok" : "light"); });
   return `<div class="center" style="margin-top:26px"><div class="res-ico">${picon("flash-1", 72, win ? "gold" : "brand")}</div>
-    <h1 style="margin:14px 0 4px;font-size:28px">${rise(head)}</h1></div>
+    <h1 style="margin:14px 0 4px;font-size:28px">${rise(head)}</h1>${o.left ? `<p class="muted" style="margin:0">Друг вышел из дуэли</p>` : ""}</div>
     <div class="grid2" style="margin-top:14px">${skew(counter(BL.score), "ты")}${skew(counter(o.score), esc(o.name))}</div>
     <div style="margin-top:18px">
       <button class="btn shine" data-act="liveRematch">Реванш</button>
@@ -1789,7 +1815,9 @@ function setLang(l) {
 
 // ─────────────── действия ───────────────
 const ACTIONS = {
-  back,
+  back: userBack,
+  xStay() { closeExit(); },
+  xLeave() { closeExit(); const cb = EXIT_CB; EXIT_CB = null; if (cb) cb(); },
   home: () => { stack.length = 0; go("home"); },
   async grade(el) {
     haptic("medium");
@@ -1966,7 +1994,7 @@ function applyTheme() {
 // ─────────────── старт ───────────────
 async function boot() {
   applyTheme();
-  if (tg) { tg.ready(); tg.expand(); tg.BackButton.onClick(back); }
+  if (tg) { tg.ready(); tg.expand(); tg.BackButton.onClick(userBack); }
   setAccent("#8b7bff");
   go("loading");
   if (ONLINE) {   // нет сервера бота (например, статичный хостинг) — работаем локально, как в демо

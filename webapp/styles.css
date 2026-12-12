@@ -911,3 +911,12 @@ code, pre, .bug-line code, .bug-opt code { font-variant-ligatures: none; font-fe
 .cd-versus i { font-style: normal; font-size: 13px; padding: 3px 9px; border-radius: 99px; background: var(--g1); color: #1a2200; font-weight: 900; }
 .cd-versus .nm { max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .radar i { animation: none; opacity: .4; } }
+
+/* окно подтверждения выхода */
+.modal-wrap { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px; background: rgba(8,9,20,.62); backdrop-filter: blur(6px); animation: fadein .18s ease-out; }
+.modal { width: 100%; max-width: 340px; text-align: center; animation: pop-in .22s ease-out; }
+.modal h3 { margin: 0 0 6px; font-size: 20px; }
+.modal p { margin: 0 0 16px; }
+.btn.danger { color: #ff6b81; }
+.light .btn.danger { color: #d1304b; }
+@keyframes fadein { from { opacity: 0; } }
